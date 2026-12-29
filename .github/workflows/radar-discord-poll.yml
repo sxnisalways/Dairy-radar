@@ -1,0 +1,43 @@
+name: Radar Discord Poller
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  poll-agy-resets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore last seen AGY reset IDs
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/last-agy-reset-id.txt
+          key: agy-reset-state-${{ github.run_id }}
+          restore-keys: |
+            agy-reset-state-
+
+      - name: Poll AGY Resets and dispatch Discord alert
+        env:
+          DISCORD_WEBHOOK_URGENT: ${{ secrets.DISCORD_WEBHOOK_URGENT }}
+          STATE_FILE: .cache/last-agy-reset-id.txt
+        run: node scripts/poll-agy-discord.mjs
+
+      - name: Save updated AGY reset IDs
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/last-agy-reset-id.txt
+          key: agy-reset-state-${{ github.run_id }}

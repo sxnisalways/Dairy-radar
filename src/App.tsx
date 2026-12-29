@@ -3,10 +3,12 @@ import { ExternalLink, Inbox } from 'lucide-react';
 import {
   CATEGORY_META,
   CENTRAL_SHEET_URL,
+  EMPTY_DISCORD_WEBHOOKS,
   type AIPreferenceRule,
   type AgyStatusResponse,
   type AlertItem,
   type CategoryKey,
+  type DiscordWebhooks,
   type FeedbackValue,
   type PrimaryTab,
   type StatusFilter,
@@ -25,12 +27,18 @@ import {
   clearAllLocalData,
   loadAppsScriptUrl,
   loadCachedAlerts,
+  loadDiscordNotifiedIds,
+  loadDiscordServerId,
+  loadDiscordWebhooks,
   loadLastSyncAt,
   loadLocalOverrides,
   loadPreferences,
   loadWatchlist,
   saveAppsScriptUrl,
   saveCachedAlerts,
+  saveDiscordNotifiedIds,
+  saveDiscordServerId,
+  saveDiscordWebhooks,
   saveLastSyncAt,
   saveLocalOverrides,
   savePreferences,
@@ -65,6 +73,11 @@ export default function App() {
   const [appsScriptUrl, setAppsScriptUrlState] = useState<string>(() => loadAppsScriptUrl());
   const [sheetsHealth, setSheetsHealth] = useState<SyncHealth>('idle');
 
+  const [discordServerId, setDiscordServerIdState] = useState<string>(() => loadDiscordServerId());
+  const [discordWebhooks, setDiscordWebhooksState] = useState<DiscordWebhooks>(() =>
+    loadDiscordWebhooks()
+  );
+
   const [preferences, setPreferences] = useState<AIPreferenceRule[]>(() =>
     loadPreferences(SEED_PREFERENCES)
   );
@@ -81,6 +94,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
 
   const overridesRef = useRef(loadLocalOverrides());
+  const discordNotifiedRef = useRef(loadDiscordNotifiedIds());
+  const hasInitialAgyLoadRef = useRef(false);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -122,6 +137,40 @@ export default function App() {
           setAgyHealth('live');
           setAgyError(null);
           liveResets = bundle.resets;
+
+          // Live session Discord alert hook (deduplicated by Alert_ID in localStorage)
+          if (liveResets.length > 0) {
+            const notified = discordNotifiedRef.current;
+            const urgentHook = discordWebhooks.urgent.trim();
+            if (!hasInitialAgyLoadRef.current) {
+              // Seed baseline on first session fetch so we don't spam historical events
+              liveResets.forEach((item) => notified.add(item.Alert_ID));
+              saveDiscordNotifiedIds(notified);
+              hasInitialAgyLoadRef.current = true;
+            } else if (urgentHook) {
+              const newlyArrived = liveResets.filter((item) => !notified.has(item.Alert_ID));
+              for (const fresh of newlyArrived) {
+                notified.add(fresh.Alert_ID);
+                saveDiscordNotifiedIds(notified);
+                void fetch('/api/discord-test', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    webhookUrl: urgentHook,
+                    title: fresh.Title,
+                    summary: fresh.Summary,
+                    sourceUrl: fresh.Source_URL,
+                    timestampIct: fresh.Timestamp_ICT,
+                  }),
+                }).catch(() => {
+                  // Non-fatal background push error
+                });
+              }
+            } else {
+              liveResets.forEach((item) => notified.add(item.Alert_ID));
+              saveDiscordNotifiedIds(notified);
+            }
+          }
         })
         .catch((err) => {
           const message = err instanceof Error ? err.message : 'Network error';
@@ -172,7 +221,7 @@ export default function App() {
       saveLastSyncAt(nowIso);
       setIsRefreshing(false);
     },
-    [appsScriptUrl, applyLocalOverrides]
+    [appsScriptUrl, applyLocalOverrides, discordWebhooks.urgent]
   );
 
   // Initial fetch + 5-minute polling cycle
@@ -490,10 +539,24 @@ export default function App() {
     saveAppsScriptUrl(url);
   }, []);
 
+  const handleSaveDiscordServerId = useCallback((serverId: string) => {
+    setDiscordServerIdState(serverId);
+    saveDiscordServerId(serverId);
+  }, []);
+
+  const handleSaveDiscordWebhooks = useCallback((webhooks: DiscordWebhooks) => {
+    setDiscordWebhooksState(webhooks);
+    saveDiscordWebhooks(webhooks);
+  }, []);
+
   const handleResetLocalCache = useCallback(() => {
     clearAllLocalData();
     overridesRef.current = { readIds: new Set(), pinnedIds: new Set(), feedbackMap: {} };
+    discordNotifiedRef.current = new Set();
+    hasInitialAgyLoadRef.current = false;
     setAppsScriptUrlState('');
+    setDiscordServerIdState(loadDiscordServerId());
+    setDiscordWebhooksState({ ...EMPTY_DISCORD_WEBHOOKS });
     setPreferences(SEED_PREFERENCES);
     setWatchlist(SEED_WATCHLIST);
     setAlerts(SEED_ALERTS);
@@ -599,6 +662,10 @@ export default function App() {
               onSaveAppsScriptUrl={handleSaveAppsScriptUrl}
               onSyncNow={() => void syncAll()}
               onResetLocalCache={handleResetLocalCache}
+              discordServerId={discordServerId}
+              onSaveDiscordServerId={handleSaveDiscordServerId}
+              discordWebhooks={discordWebhooks}
+              onSaveDiscordWebhooks={handleSaveDiscordWebhooks}
             />
           )}
         </div>

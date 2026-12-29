@@ -147,3 +147,64 @@ export const ALERT_CATEGORIES: AlertCategory[] = ['antigravity', 'gold', 'scienc
 
 export const CENTRAL_SHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
 export const CENTRAL_SHEET_URL = `https://docs.google.com/spreadsheets/d/${CENTRAL_SHEET_ID}/edit`;
+
+export type DiscordChannelKey = 'urgent' | 'antigravity' | 'gold' | 'science' | 'general';
+
+export type DiscordWebhooks = Record<DiscordChannelKey, string>;
+
+export interface DiscordChannelStatus {
+  key: DiscordChannelKey;
+  id: string;
+  name: string;
+  created?: boolean;
+  webhookReused?: boolean;
+}
+
+export const DEFAULT_DISCORD_SERVER_ID = '1587346254889877557';
+
+export const EMPTY_DISCORD_WEBHOOKS: DiscordWebhooks = {
+  urgent: '',
+  antigravity: '',
+  gold: '',
+  science: '',
+  general: '',
+};
+
+export const DISCORD_CHANNEL_ORDER: DiscordChannelKey[] = [
+  'urgent',
+  'antigravity',
+  'gold',
+  'science',
+  'general',
+];
+
+export const DISCORD_CHANNEL_META: Record<
+  DiscordChannelKey,
+  { roomName: string; label: string; description: string }
+> = {
+  urgent: {
+    roomName: '#🚨-breaking-urgent',
+    label: 'ข่าวด่วน & รีเซ็ตโควต้า',
+    description: 'แจ้งเตือนด่วนพิเศษ: รีเซ็ตโควต้า Antigravity & ข่าวแดงสำคัญ',
+  },
+  antigravity: {
+    roomName: '#🤖-antigravity-ai',
+    label: 'Antigravity & AI',
+    description: 'อัปเดตโมเดล ฟีเจอร์ใหม่ และประกาศจากทีม Google Antigravity & AI',
+  },
+  gold: {
+    roomName: '#🪙-gold-red-news',
+    label: 'ทองคำ & ข่าวแดง',
+    description: 'ข่าวแดงเศรษฐกิจสหรัฐฯ (FOMC, CPI, NFP) และทิศทางทองคำ XAUUSD',
+  },
+  science: {
+    roomName: '#🧪-science-ideas',
+    label: 'ไอเดียคลิปวิทย์',
+    description: 'ข่าววิทยาศาสตร์แปลกใหม่ ปรากฏการณ์ดาราศาสตร์ และไอเดียคลิป Ineedafatcat',
+  },
+  general: {
+    roomName: '#📰-general-radar',
+    label: 'ข่าวทั่วไป',
+    description: 'ข่าวสารทั่วไปและการแจ้งเตือนอื่นๆ จาก The Daily Radar',
+  },
+};

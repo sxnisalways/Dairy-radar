@@ -1,4 +1,11 @@
-import type { AIPreferenceRule, AlertItem, WatchlistRule } from '../types/radar';
+import {
+  DEFAULT_DISCORD_SERVER_ID,
+  EMPTY_DISCORD_WEBHOOKS,
+  type AIPreferenceRule,
+  type AlertItem,
+  type DiscordWebhooks,
+  type WatchlistRule,
+} from '../types/radar';
 
 const KEYS = {
   appsScriptUrl: 'daily_radar_apps_script_url_v1',
@@ -9,6 +16,9 @@ const KEYS = {
   preferences: 'daily_radar_ai_preferences_v1',
   watchlist: 'daily_radar_watchlist_rules_v1',
   lastSyncAt: 'daily_radar_last_sync_at_v1',
+  discordServerId: 'daily_radar_discord_server_id_v1',
+  discordWebhooks: 'daily_radar_discord_webhooks_v1',
+  discordNotifiedIds: 'daily_radar_discord_notified_ids_v1',
 } as const;
 
 export interface LocalAlertOverrides {
@@ -141,6 +151,73 @@ export function loadLastSyncAt(): string {
 export function saveLastSyncAt(iso: string): void {
   try {
     localStorage.setItem(KEYS.lastSyncAt, iso);
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadDiscordServerId(): string {
+  try {
+    const saved = localStorage.getItem(KEYS.discordServerId);
+    return saved && saved.trim() ? saved.trim() : DEFAULT_DISCORD_SERVER_ID;
+  } catch {
+    return DEFAULT_DISCORD_SERVER_ID;
+  }
+}
+
+export function saveDiscordServerId(serverId: string): void {
+  try {
+    const trimmed = serverId.trim();
+    if (trimmed) {
+      localStorage.setItem(KEYS.discordServerId, trimmed);
+    } else {
+      localStorage.removeItem(KEYS.discordServerId);
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadDiscordWebhooks(): DiscordWebhooks {
+  try {
+    const parsed = safeParse<Partial<DiscordWebhooks>>(
+      localStorage.getItem(KEYS.discordWebhooks),
+      {}
+    );
+    return {
+      urgent: typeof parsed?.urgent === 'string' ? parsed.urgent : '',
+      antigravity: typeof parsed?.antigravity === 'string' ? parsed.antigravity : '',
+      gold: typeof parsed?.gold === 'string' ? parsed.gold : '',
+      science: typeof parsed?.science === 'string' ? parsed.science : '',
+      general: typeof parsed?.general === 'string' ? parsed.general : '',
+    };
+  } catch {
+    return { ...EMPTY_DISCORD_WEBHOOKS };
+  }
+}
+
+export function saveDiscordWebhooks(webhooks: DiscordWebhooks): void {
+  try {
+    localStorage.setItem(KEYS.discordWebhooks, JSON.stringify(webhooks));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadDiscordNotifiedIds(): Set<string> {
+  try {
+    const parsed = safeParse<string[]>(localStorage.getItem(KEYS.discordNotifiedIds), []);
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveDiscordNotifiedIds(ids: Set<string>): void {
+  try {
+    // Keep last 100 notified IDs to bound storage size
+    const arr = [...ids].slice(-100);
+    localStorage.setItem(KEYS.discordNotifiedIds, JSON.stringify(arr));
   } catch {
     // Ignore storage quota issues
   }
