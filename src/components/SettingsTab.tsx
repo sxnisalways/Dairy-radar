@@ -152,7 +152,7 @@ export function SettingsTab({
       onSaveAppsScriptUrl(trimmed);
       setTestState('ok');
       setTestMessage(
-        `เชื่อมต่อสำเร็จ! พบ Alerts_Feed ${data.alerts.length} แถว · AI_Preferences ${data.preferences.length} กฎ · Watchlist_Rules ${data.watchlist.length} กฎ`
+        `เชื่อมต่อสำเร็จ! พบ Alerts_Feed ${data.alerts.length} แถว · AI_Preferences ${data.preferences.length} กฎ · Watchlist_Rules ${data.watchlist.length} กฎ · Projects_Index ${data.projects.length} โปรเจค`
       );
       onSyncNow();
     } catch (err) {
@@ -382,7 +382,7 @@ export function SettingsTab({
     }
 
     setRegisterState('running');
-    setRegisterMessage('กำลังลงทะเบียนคำสั่ง /check, /idea, /note ในเซิร์ฟเวอร์ Discord...');
+    setRegisterMessage('กำลังลงทะเบียนคำสั่ง /check, /idea, /note, /project ในเซิร์ฟเวอร์ Discord...');
 
     try {
       const res = await fetch('/api/discord-register-commands', {
@@ -410,11 +410,11 @@ export function SettingsTab({
 
       const cmdList = Array.isArray(data.commands)
         ? data.commands.map((c) => `/${c}`).join(', ')
-        : '/check, /idea, /note';
+        : '/check, /idea, /note, /project';
       setBotToken('');
       setRegisterState('ok');
       setRegisterMessage(
-        `ลงทะเบียนสำเร็จ ${data.count ?? 3} คำสั่ง (${cmdList})! ล้าง Bot Token ออกจากหน้าจอแล้ว คำสั่งพร้อมใช้งานใน Discord ทันที`
+        `ลงทะเบียนสำเร็จ ${data.count ?? 4} คำสั่ง (${cmdList})! ล้าง Bot Token ออกจากหน้าจอแล้ว คำสั่งพร้อมใช้งานใน Discord ทันที`
       );
     } catch {
       setRegisterState('error');
@@ -672,7 +672,7 @@ export function SettingsTab({
                 <span>Serverless HTTP Interactions · Zero VPS</span>
               </p>
               <h3 className="editorial-serif text-lg font-bold text-ink mt-0.5">
-                Slash Commands (/check, /idea, /note)
+                Slash Commands (/check, /idea, /note, /project)
               </h3>
               <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
                 ใช้ Bot Token ในช่องด้านบน (เฉพาะในหน่วยความจำ ไม่บันทึกลงเครื่อง) เพื่อลงทะเบียนคำสั่งเข้าเซิร์ฟเวอร์ Discord ของคุณทันที
@@ -710,7 +710,7 @@ export function SettingsTab({
               ) : (
                 <Terminal className="size-4 shrink-0" aria-hidden="true" />
               )}
-              <span>ลงทะเบียนคำสั่ง /check, /idea, /note</span>
+              <span>ลงทะเบียนคำสั่ง /check, /idea, /note, /project</span>
             </button>
           </div>
 

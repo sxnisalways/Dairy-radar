@@ -1,5 +1,6 @@
 import {
   Bell,
+  FolderKanban,
   Newspaper,
   RefreshCw,
   SlidersHorizontal,
@@ -17,6 +18,7 @@ interface MastheadProps {
   unreadCount: number;
   prefCount: number;
   watchlistCount: number;
+  projectCount: number;
   isRefreshing: boolean;
   onRefresh: () => void;
   onOpenNewWatchlist: () => void;
@@ -32,6 +34,7 @@ export function Masthead({
   unreadCount,
   prefCount,
   watchlistCount,
+  projectCount,
   isRefreshing,
   onRefresh,
   onOpenNewWatchlist,
@@ -78,6 +81,7 @@ export function Masthead({
     { id: 'feed', label: 'หน้าข่าว', badge: unreadCount, icon: Newspaper },
     { id: 'preferences', label: 'เทรน AI', badge: prefCount, icon: SlidersHorizontal },
     { id: 'settings', label: 'แจ้งเตือน', badge: watchlistCount, icon: Bell },
+    { id: 'projects', label: 'คลังโปรเจค', badge: projectCount, icon: FolderKanban },
   ];
 
   return (
@@ -144,7 +148,7 @@ export function Masthead({
         {/* Primary Page Navigation Tabs */}
         <nav
           aria-label="เมนูหลัก"
-          className="max-w-5xl mx-auto paper-masthead-rule flex items-stretch justify-center gap-1 sm:gap-6 flex-wrap"
+          className="max-w-5xl mx-auto paper-masthead-rule flex items-stretch justify-center gap-0.5 sm:gap-4 md:gap-6 flex-wrap"
         >
           {tabs.map((tab) => {
             const Icon = tab.icon;
@@ -155,14 +159,14 @@ export function Masthead({
                 type="button"
                 onClick={() => onTabChange(tab.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`touch-target px-3 sm:px-5 py-2.5 inline-flex items-center gap-2 text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
+                className={`touch-target px-2.5 sm:px-4 md:px-5 py-2.5 inline-flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                   active
                     ? 'border-amber-rust text-ink bg-stone-soft/60'
                     : 'border-transparent text-ink-muted hover:text-ink hover:bg-stone-soft/30'
                 }`}
               >
                 <Icon
-                  className={`size-4 ${active ? 'text-amber-rust' : 'text-ink-subtle'}`}
+                  className={`size-4 shrink-0 ${active ? 'text-amber-rust' : 'text-ink-subtle'}`}
                   aria-hidden="true"
                 />
                 <span>{tab.label}</span>

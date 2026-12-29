@@ -58,6 +58,19 @@ const GUILD_COMMANDS = [
       },
     ],
   },
+  {
+    name: 'project',
+    description: 'ค้นหาหรือดูสรุปคลังโปรเจคทั้งหมด 16 โปรเจค พร้อมลิงก์เว็บและ GitHub',
+    type: 1,
+    options: [
+      {
+        name: 'query',
+        description: 'ชื่อโปรเจค หมวดหมู่ หรือสถานะ (ไม่ใส่ = ดูสรุปทั้งหมด)',
+        type: 3,
+        required: false,
+      },
+    ],
+  },
 ];
 
 function parseRequestBody(rawBody: unknown): Record<string, unknown> | null {

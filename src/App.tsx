@@ -11,11 +11,13 @@ import {
   type DiscordWebhooks,
   type FeedbackValue,
   type PrimaryTab,
+  type ProjectItem,
   type StatusFilter,
   type SyncHealth,
   type WatchlistRule,
 } from './types/radar';
 import { SEED_ALERTS, SEED_PREFERENCES, SEED_WATCHLIST } from './data/seedData';
+import { SEED_PROJECTS } from './data/projectsSeed';
 import { AGY_BASE_URL, fetchAgyLiveBundle } from './services/agyApi';
 import {
   fetchFromAppsScript,
@@ -33,6 +35,7 @@ import {
   loadLastSyncAt,
   loadLocalOverrides,
   loadPreferences,
+  loadProjects,
   loadWatchlist,
   saveAppsScriptUrl,
   saveCachedAlerts,
@@ -42,6 +45,7 @@ import {
   saveLastSyncAt,
   saveLocalOverrides,
   savePreferences,
+  saveProjects,
   saveWatchlist,
 } from './services/storage';
 import { formatBangkokDisplay, formatBangkokSheetStamp } from './utils/datetime';
@@ -53,6 +57,7 @@ import { ReadingModal } from './components/ReadingModal';
 import { WatchlistModal } from './components/WatchlistModal';
 import { PreferencesTab } from './components/PreferencesTab';
 import { SettingsTab } from './components/SettingsTab';
+import { ProjectsTab } from './components/ProjectsTab';
 
 const POLL_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -83,6 +88,9 @@ export default function App() {
   );
   const [watchlist, setWatchlist] = useState<WatchlistRule[]>(() =>
     loadWatchlist(SEED_WATCHLIST)
+  );
+  const [projects, setProjects] = useState<ProjectItem[]>(() =>
+    loadProjects(SEED_PROJECTS)
   );
 
   const [lastSyncedIso, setLastSyncedIso] = useState<string>(() => loadLastSyncAt());
@@ -192,6 +200,10 @@ export default function App() {
                 setWatchlist(data.watchlist);
                 saveWatchlist(data.watchlist);
               }
+              if (data.projects.length > 0) {
+                setProjects(data.projects);
+                saveProjects(data.projects);
+              }
             })
             .catch(() => {
               setSheetsHealth('error');
@@ -235,7 +247,7 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [syncAll]);
 
-  // Persist preferences and watchlist locally on change
+  // Persist preferences, watchlist, and projects locally on change
   useEffect(() => {
     savePreferences(preferences);
   }, [preferences]);
@@ -243,6 +255,10 @@ export default function App() {
   useEffect(() => {
     saveWatchlist(watchlist);
   }, [watchlist]);
+
+  useEffect(() => {
+    saveProjects(projects);
+  }, [projects]);
 
   // Unread counters per category
   const unreadByCategory = useMemo(() => {
@@ -534,6 +550,48 @@ export default function App() {
     [appsScriptUrl, showToast]
   );
 
+  const handleUpsertProject = useCallback(
+    (project: ProjectItem) => {
+      let isEdit = false;
+      setProjects((prev) => {
+        const idx = prev.findIndex((p) => p.Project_ID === project.Project_ID);
+        if (idx >= 0) {
+          isEdit = true;
+          const next = [...prev];
+          next[idx] = project;
+          return next;
+        }
+        return [project, ...prev];
+      });
+      showToast(
+        isEdit
+          ? `อัปเดตโปรเจค "${project.Name}" แล้ว`
+          : `เพิ่มโปรเจค "${project.Name}" เข้าคลังแล้ว`
+      );
+      if (isValidAppsScriptUrl(appsScriptUrl)) {
+        void postToAppsScript(appsScriptUrl, {
+          action: 'upsert_project',
+          project,
+        });
+      }
+    },
+    [appsScriptUrl, showToast]
+  );
+
+  const handleDeleteProject = useCallback(
+    (projectId: string) => {
+      setProjects((prev) => prev.filter((p) => p.Project_ID !== projectId));
+      showToast('ลบโปรเจคออกจากคลังแล้ว');
+      if (isValidAppsScriptUrl(appsScriptUrl)) {
+        void postToAppsScript(appsScriptUrl, {
+          action: 'delete_project',
+          Project_ID: projectId,
+        });
+      }
+    },
+    [appsScriptUrl, showToast]
+  );
+
   const handleSaveAppsScriptUrl = useCallback((url: string) => {
     setAppsScriptUrlState(url);
     saveAppsScriptUrl(url);
@@ -559,6 +617,7 @@ export default function App() {
     setDiscordWebhooksState({ ...EMPTY_DISCORD_WEBHOOKS });
     setPreferences(SEED_PREFERENCES);
     setWatchlist(SEED_WATCHLIST);
+    setProjects(SEED_PROJECTS);
     setAlerts(SEED_ALERTS);
     showToast('รีเซ็ตแคชบนเครื่องแล้ว กำลังโหลดข้อมูลสด...');
     void syncAll('');
@@ -578,6 +637,7 @@ export default function App() {
         unreadCount={unreadByCategory.all}
         prefCount={preferences.length}
         watchlistCount={watchlist.length}
+        projectCount={projects.length}
         isRefreshing={isRefreshing}
         onRefresh={() => void syncAll()}
         onOpenNewWatchlist={() => setWatchlistModalOpen(true)}
@@ -666,6 +726,14 @@ export default function App() {
               onSaveDiscordServerId={handleSaveDiscordServerId}
               discordWebhooks={discordWebhooks}
               onSaveDiscordWebhooks={handleSaveDiscordWebhooks}
+            />
+          )}
+
+          {activeTab === 'projects' && (
+            <ProjectsTab
+              projects={projects}
+              onUpsert={handleUpsertProject}
+              onDelete={handleDeleteProject}
             />
           )}
         </div>

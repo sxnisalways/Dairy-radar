@@ -4,6 +4,9 @@ import type {
   AlertItem,
   CategoryKey,
   FeedbackValue,
+  ProjectCategory,
+  ProjectItem,
+  ProjectStatus,
   RuleType,
   SheetSyncPayload,
   UrgencyLevel,
@@ -112,10 +115,45 @@ export function mapSheetWatchlistRow(row: Record<string, unknown>): WatchlistRul
   };
 }
 
+function normalizeProjectCategory(val: unknown): ProjectCategory {
+  const s = String(val ?? '').trim().toLowerCase();
+  if (s === 'game' || s.includes('roblox') || s.includes('เกม')) return 'game';
+  if (s === 'content' || s.includes('youtube') || s.includes('คลิป')) return 'content';
+  if (s === 'trading' || s.includes('trade') || s.includes('ทอง') || s.includes('hfm')) return 'trading';
+  if (s === 'iot' || s.includes('hardware') || s.includes('zepp') || s.includes('watch')) return 'iot';
+  return 'web';
+}
+
+function normalizeProjectStatus(val: unknown): ProjectStatus {
+  const s = String(val ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+  if (s === 'in_progress' || s === 'active' || s === 'wip' || s.includes('กำลัง')) return 'in_progress';
+  if (s === 'complete' || s === 'completed' || s === 'done' || s.includes('เสร็จ')) return 'complete';
+  if (s === 'planned' || s === 'plan' || s.includes('แผน')) return 'planned';
+  if (s === 'paused' || s === 'hold' || s.includes('พัก')) return 'paused';
+  return 'live';
+}
+
+export function mapSheetProjectRow(row: Record<string, unknown>): ProjectItem {
+  return {
+    Project_ID: String(row.Project_ID ?? `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+    Name: String(row.Name ?? 'โปรเจคใหม่'),
+    Category: normalizeProjectCategory(row.Category),
+    Status: normalizeProjectStatus(row.Status),
+    Summary: String(row.Summary ?? ''),
+    Latest_Task: String(row.Latest_Task ?? ''),
+    Commit_SHA: String(row.Commit_SHA ?? ''),
+    Live_URL: String(row.Live_URL ?? '').trim(),
+    Repo_URL: String(row.Repo_URL ?? '').trim(),
+    Relay_URL: String(row.Relay_URL ?? '').trim(),
+    Updated_At: String(row.Updated_At ?? formatBangkokSheetStamp()),
+  };
+}
+
 export interface ParsedSheetData {
   alerts: AlertItem[];
   preferences: AIPreferenceRule[];
   watchlist: WatchlistRule[];
+  projects: ProjectItem[];
   updatedAt: string;
 }
 
@@ -152,6 +190,9 @@ export async function fetchFromAppsScript(
     watchlist: Array.isArray(payload.Watchlist_Rules)
       ? payload.Watchlist_Rules.map(mapSheetWatchlistRow)
       : [],
+    projects: Array.isArray(payload.Projects_Index)
+      ? payload.Projects_Index.map(mapSheetProjectRow)
+      : [],
     updatedAt: payload.updated_at || new Date().toISOString(),
   };
 }
@@ -164,7 +205,9 @@ export type SheetMutationAction =
   | { action: 'upsert_preference'; rule: AIPreferenceRule }
   | { action: 'delete_preference'; Rule_ID: string }
   | { action: 'upsert_watchlist'; rule: WatchlistRule }
-  | { action: 'delete_watchlist'; Watch_ID: string };
+  | { action: 'delete_watchlist'; Watch_ID: string }
+  | { action: 'upsert_project'; project: ProjectItem }
+  | { action: 'delete_project'; Project_ID: string };
 
 /**
  * Posts transactional mutations to Google Apps Script Web App.

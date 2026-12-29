@@ -6,6 +6,7 @@
  * - Alerts_Feed:     Alert_ID, Timestamp_ICT, Category, Urgency, Title, Summary, Tags, Source_Name, Source_URL, AI_Reason, Status, Pinned, Feedback
  * - AI_Preferences:  Rule_ID, Category, Rule_Type, Rule_Text, Active, Source, Updated_At
  * - Watchlist_Rules: Watch_ID, Title, Category, Priority, Filter_Criteria, Active, Schedule_Mode
+ * - Projects_Index:  Project_ID, Name, Category, Status, Summary, Latest_Task, Commit_SHA, Live_URL, Repo_URL, Relay_URL, Updated_At
  *
  * Optional Script Properties (Project Settings -> Script Properties):
  * - SPREADSHEET_ID     (defaults to 1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY)
@@ -50,6 +51,19 @@ var SCHEMAS = {
     'Filter_Criteria',
     'Active',
     'Schedule_Mode',
+  ],
+  Projects_Index: [
+    'Project_ID',
+    'Name',
+    'Category',
+    'Status',
+    'Summary',
+    'Latest_Task',
+    'Commit_SHA',
+    'Live_URL',
+    'Repo_URL',
+    'Relay_URL',
+    'Updated_At',
   ],
 };
 
@@ -182,7 +196,7 @@ function formatBangkokStamp_(dateObj) {
 }
 
 /**
- * HTTP GET handler — serves complete structured JSON payload across all 3 tabs.
+ * HTTP GET handler — serves complete structured JSON payload across all 4 tabs.
  */
 function doGet(e) {
   try {
@@ -194,6 +208,7 @@ function doGet(e) {
       Alerts_Feed: readTabAsObjects_(ss, 'Alerts_Feed'),
       AI_Preferences: readTabAsObjects_(ss, 'AI_Preferences'),
       Watchlist_Rules: readTabAsObjects_(ss, 'Watchlist_Rules'),
+      Projects_Index: readTabAsObjects_(ss, 'Projects_Index'),
     };
     return jsonResponse_(payload);
   } catch (err) {
@@ -286,6 +301,25 @@ function doPost(e) {
       var delWatchSheet = ensureSheet_(ss, 'Watchlist_Rules');
       var delWatchOk = deleteRowById_(delWatchSheet, 'Watch_ID', body.Watch_ID);
       return jsonResponse_({ status: 'ok', action: action, deleted: delWatchOk });
+    }
+
+    if (action === 'upsert_project') {
+      var projSheet = ensureSheet_(ss, 'Projects_Index');
+      var projectRecord = body.project || {};
+      if (!projectRecord.Project_ID) {
+        projectRecord.Project_ID = 'proj-' + Date.now();
+      }
+      if (!projectRecord.Updated_At) {
+        projectRecord.Updated_At = formatBangkokStamp_(new Date());
+      }
+      var projRes = upsertRecord_(projSheet, 'Projects_Index', 'Project_ID', projectRecord);
+      return jsonResponse_({ status: 'ok', action: action, result: projRes });
+    }
+
+    if (action === 'delete_project') {
+      var delProjSheet = ensureSheet_(ss, 'Projects_Index');
+      var delProjOk = deleteRowById_(delProjSheet, 'Project_ID', body.Project_ID);
+      return jsonResponse_({ status: 'ok', action: action, deleted: delProjOk });
     }
 
     return jsonResponse_({ status: 'error', message: 'Unknown action: ' + action });

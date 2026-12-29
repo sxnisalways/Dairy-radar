@@ -10,7 +10,7 @@ export type AlertStatus = 'unread' | 'read';
 
 export type FeedbackValue = '' | 'like' | 'dislike';
 
-export type PrimaryTab = 'feed' | 'preferences' | 'settings';
+export type PrimaryTab = 'feed' | 'preferences' | 'settings' | 'projects';
 
 export type RuleType = 'boost' | 'mute';
 
@@ -126,6 +126,7 @@ export interface SheetSyncPayload {
   Alerts_Feed?: Record<string, unknown>[];
   AI_Preferences?: Record<string, unknown>[];
   Watchlist_Rules?: Record<string, unknown>[];
+  Projects_Index?: Record<string, unknown>[];
   updated_at?: string;
   spreadsheet_id?: string;
   status?: string;
@@ -264,3 +265,60 @@ export const DISCORD_CHANNEL_META: Record<
     description: 'แจ้งเตือน Error, API ล่ม และสถานะระบบของเว็บแอปทุกตัว',
   },
 };
+
+export type ProjectCategory = 'web' | 'game' | 'content' | 'trading' | 'iot';
+
+export type ProjectStatus = 'live' | 'in_progress' | 'complete' | 'planned' | 'paused';
+
+export interface ProjectItem {
+  Project_ID: string;
+  Name: string;
+  Category: ProjectCategory;
+  Status: ProjectStatus;
+  Summary: string;
+  Latest_Task: string;
+  Commit_SHA: string;
+  Live_URL: string;
+  Repo_URL: string;
+  Relay_URL: string;
+  Updated_At: string;
+}
+
+export const PROJECT_CATEGORY_ORDER: ProjectCategory[] = [
+  'web',
+  'game',
+  'content',
+  'trading',
+  'iot',
+];
+
+export const PROJECT_CATEGORY_META: Record<
+  ProjectCategory,
+  { label: string; shortLabel: string }
+> = {
+  web: { label: 'Web/PWA', shortLabel: 'Web/PWA' },
+  game: { label: 'Game/Roblox', shortLabel: 'Game/Roblox' },
+  content: { label: 'Content', shortLabel: 'Content' },
+  trading: { label: 'Trading', shortLabel: 'Trading' },
+  iot: { label: 'IoT/Hardware', shortLabel: 'IoT/Hardware' },
+};
+
+export const PROJECT_STATUS_ORDER: ProjectStatus[] = [
+  'live',
+  'in_progress',
+  'complete',
+  'planned',
+  'paused',
+];
+
+export const PROJECT_STATUS_META: Record<
+  ProjectStatus,
+  { label: string; badgeLabel: string }
+> = {
+  live: { label: 'ใช้งานจริง (LIVE)', badgeLabel: 'LIVE' },
+  in_progress: { label: 'กำลังพัฒนา (IN PROGRESS)', badgeLabel: 'IN PROGRESS' },
+  complete: { label: 'เสร็จสมบูรณ์ (COMPLETE)', badgeLabel: 'COMPLETE' },
+  planned: { label: 'วางแผนไว้ (PLANNED)', badgeLabel: 'PLANNED' },
+  paused: { label: 'พักชั่วคราว (PAUSED)', badgeLabel: 'PAUSED' },
+};
+

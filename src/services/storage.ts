@@ -4,6 +4,7 @@ import {
   type AIPreferenceRule,
   type AlertItem,
   type DiscordWebhooks,
+  type ProjectItem,
   type WatchlistRule,
 } from '../types/radar';
 
@@ -15,6 +16,7 @@ const KEYS = {
   cachedAlerts: 'daily_radar_cached_alerts_v1',
   preferences: 'daily_radar_ai_preferences_v1',
   watchlist: 'daily_radar_watchlist_rules_v1',
+  projects: 'daily_radar_projects_index_v1',
   lastSyncAt: 'daily_radar_last_sync_at_v1',
   discordServerId: 'daily_radar_discord_server_id_v1',
   discordWebhooks: 'daily_radar_discord_webhooks_v1',
@@ -135,6 +137,25 @@ export function loadWatchlist(fallback: WatchlistRule[]): WatchlistRule[] {
 export function saveWatchlist(rules: WatchlistRule[]): void {
   try {
     localStorage.setItem(KEYS.watchlist, JSON.stringify(rules));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function loadProjects(fallback: ProjectItem[]): ProjectItem[] {
+  try {
+    const raw = localStorage.getItem(KEYS.projects);
+    if (!raw) return fallback;
+    const parsed = safeParse<ProjectItem[]>(raw, fallback);
+    return Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveProjects(projects: ProjectItem[]): void {
+  try {
+    localStorage.setItem(KEYS.projects, JSON.stringify(projects));
   } catch {
     // Ignore storage quota issues
   }
