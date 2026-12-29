@@ -10,7 +10,7 @@ type ApiResponse = {
   json: (body: unknown) => void;
 };
 
-type ChannelGroup = 'radar' | 'system';
+type ChannelGroup = 'radar' | 'system' | 'projects';
 
 type ChannelKey =
   | 'urgent'
@@ -19,7 +19,12 @@ type ChannelKey =
   | 'science'
   | 'general'
   | 'deploys'
-  | 'logs';
+  | 'logs'
+  | 'proj_web'
+  | 'proj_game'
+  | 'proj_trading'
+  | 'proj_content'
+  | 'proj_iot';
 
 interface CategorySpec {
   group: ChannelGroup;
@@ -54,6 +59,7 @@ const LIVE_APP_URL = 'https://daily-radar-sepia.vercel.app';
 const CATEGORY_SPECS: CategorySpec[] = [
   { group: 'radar', name: '📡 THE DAILY RADAR' },
   { group: 'system', name: '🛠️ SYSTEM & DEPLOYS' },
+  { group: 'projects', name: '📁 PROJECTS HUB' },
 ];
 
 const CHANNEL_SPECS: ChannelSpec[] = [
@@ -98,6 +104,36 @@ const CHANNEL_SPECS: ChannelSpec[] = [
     group: 'system',
     name: '🪵-system-logs',
     topic: 'แจ้งเตือน Error, API ล่ม และสถานะระบบของเว็บแอปทุกตัว',
+  },
+  {
+    key: 'proj_web',
+    group: 'projects',
+    name: '🌐-web-apps',
+    topic: 'รวมการ์ดโปรเจคหมวด Web/PWA & 3D Studio พร้อมลิงก์ Live / GitHub / Drive Relay',
+  },
+  {
+    key: 'proj_game',
+    group: 'projects',
+    name: '🎮-games-roblox',
+    topic: 'รวมการ์ดโปรเจคหมวด Roblox & Game พร้อมสถานะงานล่าสุด',
+  },
+  {
+    key: 'proj_trading',
+    group: 'projects',
+    name: '🪙-trading-bot',
+    topic: 'รวมการ์ดโปรเจคหมวด Trading & Risk Guard พร้อมรอบเวลาทำงาน',
+  },
+  {
+    key: 'proj_content',
+    group: 'projects',
+    name: '🎬-content-radar',
+    topic: 'รวมการ์ดโปรเจคหมวด YouTube & Content Radar ช่อง Ineedafatcat',
+  },
+  {
+    key: 'proj_iot',
+    group: 'projects',
+    name: '⌚-iot-music',
+    topic: 'รวมการ์ดโปรเจคหมวด Smartwatch & AI Music Hardware',
   },
 ];
 
@@ -285,6 +321,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       general: '',
       deploys: '',
       logs: '',
+      proj_web: '',
+      proj_game: '',
+      proj_trading: '',
+      proj_content: '',
+      proj_iot: '',
     };
 
     for (const spec of CHANNEL_SPECS) {
@@ -400,9 +441,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           username: WEBHOOK_NAME,
           embeds: [
             {
-              title: '✅ เชื่อมต่อ The Daily Radar Discord Hub (7 ห้อง) สำเร็จ!',
+              title: '✅ เชื่อมต่อ The Daily Radar Discord Hub (12 ห้อง) สำเร็จ!',
               description:
-                'จัดโครงสร้าง 2 หมวดหมู่ พร้อม 7 ห้องข่าวและระบบแจ้งเตือนเรียบร้อยแล้ว\n\n' +
+                'จัดโครงสร้าง 3 หมวดหมู่ พร้อม 12 ห้องข่าว ระบบแจ้งเตือน และคลังโปรเจคเรียบร้อยแล้ว\n\n' +
                 `เปิดเว็บแอป: [The Daily Radar](${LIVE_APP_URL})\n\n` +
                 '**📡 THE DAILY RADAR**\n' +
                 '• `🚨-breaking-urgent` — ข่าวด่วน & รีเซ็ตโควต้า Antigravity\n' +
@@ -412,7 +453,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 '• `📰-general-radar` — ข่าวทั่วไปอื่นๆ\n\n' +
                 '**🛠️ SYSTEM & DEPLOYS**\n' +
                 '• `🚀-vercel-deploys` — แจ้งเตือน GitHub Push & Vercel Deploy\n' +
-                '• `🪵-system-logs` — แจ้งเตือน Error, API ล่ม และสถานะระบบ',
+                '• `🪵-system-logs` — แจ้งเตือน Error, API ล่ม และสถานะระบบ\n\n' +
+                '**📁 PROJECTS HUB**\n' +
+                '• `🌐-web-apps` — โปรเจค Web/PWA & 3D Studio\n' +
+                '• `🎮-games-roblox` — โปรเจค Roblox & Games\n' +
+                '• `🪙-trading-bot` — โปรเจค Trading & Risk Guard\n' +
+                '• `🎬-content-radar` — YouTube & Content Radar\n' +
+                '• `⌚-iot-music` — Smartwatch & AI Music Hardware',
               url: LIVE_APP_URL,
               color: 0xb45309,
               fields: [
@@ -423,7 +470,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 },
                 {
                   name: 'จำนวนห้องที่พร้อมใช้งาน',
-                  value: '7 ห้อง + 7 Webhooks',
+                  value: '12 ห้อง + 12 Webhooks',
                   inline: true,
                 },
               ],

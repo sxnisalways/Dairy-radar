@@ -726,6 +726,7 @@ export default function App() {
               onSaveDiscordServerId={handleSaveDiscordServerId}
               discordWebhooks={discordWebhooks}
               onSaveDiscordWebhooks={handleSaveDiscordWebhooks}
+              projects={projects}
             />
           )}
 

@@ -213,6 +213,11 @@ export function loadDiscordWebhooks(): DiscordWebhooks {
       general: typeof parsed?.general === 'string' ? parsed.general : '',
       deploys: typeof parsed?.deploys === 'string' ? parsed.deploys : '',
       logs: typeof parsed?.logs === 'string' ? parsed.logs : '',
+      proj_web: typeof parsed?.proj_web === 'string' ? parsed.proj_web : '',
+      proj_game: typeof parsed?.proj_game === 'string' ? parsed.proj_game : '',
+      proj_trading: typeof parsed?.proj_trading === 'string' ? parsed.proj_trading : '',
+      proj_content: typeof parsed?.proj_content === 'string' ? parsed.proj_content : '',
+      proj_iot: typeof parsed?.proj_iot === 'string' ? parsed.proj_iot : '',
     };
   } catch {
     return { ...EMPTY_DISCORD_WEBHOOKS };

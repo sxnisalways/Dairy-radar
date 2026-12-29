@@ -8,6 +8,7 @@ import {
   Copy,
   Database,
   ExternalLink,
+  FolderSync,
   KeyRound,
   MessageSquare,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
   type DiscordChannelKey,
   type DiscordChannelStatus,
   type DiscordWebhooks,
+  type ProjectItem,
   type WatchlistRule,
 } from '../types/radar';
 import { AGY_BASE_URL } from '../services/agyApi';
@@ -40,7 +42,7 @@ import { fetchFromAppsScript, isValidAppsScriptUrl } from '../services/sheetsSyn
 const DISCORD_WEBHOOK_REGEX = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
 const GITHUB_SECRETS_URL = 'https://github.com/sxnisalways/Dairy-radar/settings/secrets/actions';
 const INTERACTIONS_ENDPOINT_URL = 'https://daily-radar-sepia.vercel.app/api/discord-interactions';
-const DISCORD_GROUP_ORDER: DiscordChannelGroup[] = ['radar', 'system'];
+const DISCORD_GROUP_ORDER: DiscordChannelGroup[] = ['radar', 'system', 'projects'];
 const TOTAL_DISCORD_ROOMS = DISCORD_CHANNEL_ORDER.length;
 
 interface SettingsTabProps {
@@ -56,6 +58,7 @@ interface SettingsTabProps {
   onSaveDiscordServerId: (serverId: string) => void;
   discordWebhooks: DiscordWebhooks;
   onSaveDiscordWebhooks: (webhooks: DiscordWebhooks) => void;
+  projects: ProjectItem[];
 }
 
 const SCHEDULE_LABELS: Record<string, string> = {
@@ -78,6 +81,7 @@ export function SettingsTab({
   onSaveDiscordServerId,
   discordWebhooks,
   onSaveDiscordWebhooks,
+  projects,
 }: SettingsTabProps) {
   // Google Sheets state
   const [urlInput, setUrlInput] = useState(appsScriptUrl);
@@ -95,6 +99,8 @@ export function SettingsTab({
   const [discordTestState, setDiscordTestState] = useState<'idle' | 'sending' | 'ok' | 'error'>('idle');
   const [discordTestMessage, setDiscordTestMessage] = useState('');
   const [copiedSecret, setCopiedSecret] = useState<'urgent' | 'deploys' | null>(null);
+  const [syncProjState, setSyncProjState] = useState<'idle' | 'running' | 'ok' | 'error'>('idle');
+  const [syncProjMessage, setSyncProjMessage] = useState('');
 
   // Discord Slash Commands state (uses memory-only botToken above)
   const [appIdInput, setAppIdInput] = useState(DEFAULT_DISCORD_APP_ID);
@@ -182,7 +188,7 @@ export function SettingsTab({
     onSaveDiscordServerId(cleanServerId);
     setSetupState('running');
     setSetupMessage(
-      'กำลังสร้างหมวดหมู่ 📡 THE DAILY RADAR และ 🛠️ SYSTEM & DEPLOYS (ครบ 7 ห้อง + Webhook)...'
+      'กำลังสร้างหมวดหมู่ 📡 THE DAILY RADAR, 🛠️ SYSTEM & DEPLOYS และ 📁 PROJECTS HUB (ครบ 12 ห้อง + Webhook)...'
     );
     setSetupChannels([]);
 
@@ -217,6 +223,11 @@ export function SettingsTab({
         general: data.webhooks.general || '',
         deploys: data.webhooks.deploys || '',
         logs: data.webhooks.logs || '',
+        proj_web: data.webhooks.proj_web || '',
+        proj_game: data.webhooks.proj_game || '',
+        proj_trading: data.webhooks.proj_trading || '',
+        proj_content: data.webhooks.proj_content || '',
+        proj_iot: data.webhooks.proj_iot || '',
       };
 
       onSaveDiscordWebhooks(nextWebhooks);
@@ -226,11 +237,84 @@ export function SettingsTab({
       setBotToken('');
       setSetupState('ok');
       setSetupMessage(
-        'จัดห้อง Discord ครบ 7 ห้อง (2 หมวดหมู่) + Webhook เรียบร้อยแล้ว! ล้าง Bot Token ออกจากหน้าจอเพื่อความปลอดภัยแล้ว'
+        'จัดห้อง Discord ครบ 12 ห้อง (3 หมวดหมู่) + Webhook เรียบร้อยแล้ว! ล้าง Bot Token ออกจากหน้าจอเพื่อความปลอดภัยแล้ว'
       );
     } catch {
       setSetupState('error');
       setSetupMessage('ไม่สามารถเรียก /api/discord-setup ได้ กรุณาลองใหม่อีกครั้ง');
+    }
+  };
+
+  const handleSyncProjectsToDiscord = async () => {
+    const cleanServerId = serverIdInput.trim();
+    const cleanToken = botToken.trim();
+
+    if (!/^\d{10,25}$/.test(cleanServerId)) {
+      setSyncProjState('error');
+      setSyncProjMessage('Server ID ต้องเป็นตัวเลข Discord Snowflake ที่ถูกต้อง');
+      return;
+    }
+    if (!cleanToken) {
+      setSyncProjState('error');
+      setSyncProjMessage('กรุณาวาง Bot Token ในช่องด้านบนก่อนกดซิงค์การ์ดโปรเจค');
+      return;
+    }
+    if (!projects || projects.length === 0) {
+      setSyncProjState('error');
+      setSyncProjMessage('ไม่พบรายการโปรเจคในคลังสำหรับซิงค์เข้าห้อง Discord');
+      return;
+    }
+
+    setSyncProjState('running');
+    setSyncProjMessage(`กำลังซิงค์การ์ดโปรเจค ${projects.length} รายการเข้าห้อง 📁 PROJECTS HUB...`);
+
+    try {
+      const res = await fetch('/api/discord-sync-projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botToken: cleanToken,
+          serverId: cleanServerId,
+          projects,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        status?: string;
+        message?: string;
+        totalProjects?: number;
+        categoriesSynced?: number;
+        messagesSent?: number;
+        deletedMessages?: number;
+        missingChannels?: string[];
+        cleanupSkipped?: string[];
+      };
+
+      if (!res.ok || data.status !== 'ok') {
+        setSyncProjState('error');
+        setSyncProjMessage(data.message || `ซิงค์การ์ดโปรเจคไม่สำเร็จ (HTTP ${res.status})`);
+        return;
+      }
+
+      const extras: string[] = [];
+      if (data.deletedMessages && data.deletedMessages > 0) {
+        extras.push(`ล้างการ์ดเดิม ${data.deletedMessages} ข้อความ`);
+      }
+      if (Array.isArray(data.cleanupSkipped) && data.cleanupSkipped.length > 0) {
+        extras.push(`ข้ามการลบข้อความเก่าใน ${data.cleanupSkipped.join(', ')} (ขาดสิทธิ์ Manage Messages)`);
+      }
+      if (Array.isArray(data.missingChannels) && data.missingChannels.length > 0) {
+        extras.push(`ยังไม่พบห้อง ${data.missingChannels.join(', ')} กรุณากดจัดห้องก่อน`);
+      }
+
+      setBotToken('');
+      setSyncProjState('ok');
+      setSyncProjMessage(
+        `ซิงค์การ์ดโปรเจคสำเร็จ! (${data.totalProjects ?? projects.length} โปรเจค · ${data.categoriesSynced ?? 0} หมวด · ส่ง ${data.messagesSent ?? 0} ข้อความ)${extras.length ? ` — ${extras.join(' · ')}` : ''} · ล้าง Bot Token ออกจากหน้าจอแล้ว`
+      );
+    } catch {
+      setSyncProjState('error');
+      setSyncProjMessage('ไม่สามารถเรียก /api/discord-sync-projects ได้ กรุณาลองใหม่อีกครั้ง');
     }
   };
 
@@ -450,8 +534,9 @@ export function SettingsTab({
               Discord Hub (แจ้งเตือนเด้งขึ้นจอ iPad/มือถือ)
             </h2>
             <p className="text-sm text-ink-muted mt-1">
-              สร้าง 2 หมวดหมู่ <strong>📡 THE DAILY RADAR</strong> (5 ห้องข่าว) และ{' '}
-              <strong>🛠️ SYSTEM &amp; DEPLOYS</strong> (2 ห้องระบบ) พร้อม Webhook อัตโนมัติในคลิกเดียว
+              สร้าง 3 หมวดหมู่ <strong>📡 THE DAILY RADAR</strong> (5 ห้องข่าว),{' '}
+              <strong>🛠️ SYSTEM &amp; DEPLOYS</strong> (2 ห้องระบบ) และ{' '}
+              <strong>📁 PROJECTS HUB</strong> (5 ห้องคลังโปรเจค) พร้อม Webhook อัตโนมัติในคลิกเดียว
             </p>
           </div>
 
@@ -527,7 +612,22 @@ export function SettingsTab({
               ) : (
                 <Wand2 className="size-4" aria-hidden="true" />
               )}
-              <span>จัดห้อง Discord อัตโนมัติ (7 ห้อง + Webhook)</span>
+              <span>จัดห้อง Discord อัตโนมัติ (12 ห้อง + Webhook)</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="sync-projects-discord-btn"
+              onClick={() => void handleSyncProjectsToDiscord()}
+              disabled={syncProjState === 'running'}
+              className="touch-target px-4 py-2.5 bg-forest text-paper hover:opacity-90 text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            >
+              {syncProjState === 'running' ? (
+                <RefreshCw className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <FolderSync className="size-4" aria-hidden="true" />
+              )}
+              <span>ซิงค์การ์ดโปรเจคเข้าห้อง Discord</span>
             </button>
 
             <button
@@ -550,6 +650,29 @@ export function SettingsTab({
               <span>ทดสอบส่ง Error Log</span>
             </button>
           </div>
+
+          {syncProjMessage && (
+            <div
+              role="status"
+              data-testid="sync-projects-status"
+              className={`p-3 border text-xs sm:text-sm flex items-start gap-2 ${
+                syncProjState === 'ok'
+                  ? 'bg-forest-soft border-forest text-forest'
+                  : syncProjState === 'error'
+                    ? 'bg-crimson-soft border-crimson text-crimson'
+                    : 'bg-paper border-divider text-ink'
+              }`}
+            >
+              {syncProjState === 'ok' ? (
+                <CheckCircle2 className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : syncProjState === 'error' ? (
+                <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="size-4 shrink-0 mt-0.5 animate-spin" aria-hidden="true" />
+              )}
+              <span>{syncProjMessage}</span>
+            </div>
+          )}
 
           {setupMessage && (
             <div
@@ -785,11 +908,11 @@ export function SettingsTab({
           </div>
         </div>
 
-        {/* Manual Webhook Override per Channel (Grouped: 5 Radar + 2 System) */}
+        {/* Manual Webhook Override per Channel (Grouped: 5 Radar + 2 System + 5 Projects) */}
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="editorial-serif text-lg font-bold text-ink">
-              Webhook รายห้อง (7 ห้อง · 2 หมวดหมู่)
+              Webhook รายห้อง (12 ห้อง · 3 หมวดหมู่)
             </h3>
             <button
               type="button"

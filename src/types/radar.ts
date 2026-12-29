@@ -149,7 +149,7 @@ export const ALERT_CATEGORIES: AlertCategory[] = ['antigravity', 'gold', 'scienc
 export const CENTRAL_SHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
 export const CENTRAL_SHEET_URL = `https://docs.google.com/spreadsheets/d/${CENTRAL_SHEET_ID}/edit`;
 
-export type DiscordChannelGroup = 'radar' | 'system';
+export type DiscordChannelGroup = 'radar' | 'system' | 'projects';
 
 export type DiscordChannelKey =
   | 'urgent'
@@ -158,7 +158,12 @@ export type DiscordChannelKey =
   | 'science'
   | 'general'
   | 'deploys'
-  | 'logs';
+  | 'logs'
+  | 'proj_web'
+  | 'proj_game'
+  | 'proj_trading'
+  | 'proj_content'
+  | 'proj_iot';
 
 export type DiscordWebhooks = Record<DiscordChannelKey, string>;
 
@@ -182,6 +187,11 @@ export const EMPTY_DISCORD_WEBHOOKS: DiscordWebhooks = {
   general: '',
   deploys: '',
   logs: '',
+  proj_web: '',
+  proj_game: '',
+  proj_trading: '',
+  proj_content: '',
+  proj_iot: '',
 };
 
 export const DISCORD_RADAR_CHANNEL_KEYS: DiscordChannelKey[] = [
@@ -197,9 +207,18 @@ export const DISCORD_SYSTEM_CHANNEL_KEYS: DiscordChannelKey[] = [
   'logs',
 ];
 
+export const DISCORD_PROJECTS_CHANNEL_KEYS: DiscordChannelKey[] = [
+  'proj_web',
+  'proj_game',
+  'proj_trading',
+  'proj_content',
+  'proj_iot',
+];
+
 export const DISCORD_CHANNEL_ORDER: DiscordChannelKey[] = [
   ...DISCORD_RADAR_CHANNEL_KEYS,
   ...DISCORD_SYSTEM_CHANNEL_KEYS,
+  ...DISCORD_PROJECTS_CHANNEL_KEYS,
 ];
 
 export const DISCORD_GROUP_META: Record<
@@ -215,6 +234,11 @@ export const DISCORD_GROUP_META: Record<
     title: '🛠️ SYSTEM & DEPLOYS',
     subtitle: '2 ห้องสำหรับแจ้งเตือน Deploy และ Error Log รวมทุกเว็บแอป',
     keys: DISCORD_SYSTEM_CHANNEL_KEYS,
+  },
+  projects: {
+    title: '📁 PROJECTS HUB',
+    subtitle: '5 ห้องสารบัญการ์ดโปรเจคแยกตามหมวดหมู่ (รวม 16 โปรเจค)',
+    keys: DISCORD_PROJECTS_CHANNEL_KEYS,
   },
 };
 
@@ -263,6 +287,36 @@ export const DISCORD_CHANNEL_META: Record<
     roomName: '#🪵-system-logs',
     label: 'System Logs & Errors',
     description: 'แจ้งเตือน Error, API ล่ม และสถานะระบบของเว็บแอปทุกตัว',
+  },
+  proj_web: {
+    group: 'projects',
+    roomName: '#🌐-web-apps',
+    label: 'Web/PWA & 3D Studio',
+    description: 'รวมการ์ดโปรเจคหมวด Web/PWA & 3D Studio (8 โปรเจค)',
+  },
+  proj_game: {
+    group: 'projects',
+    roomName: '#🎮-games-roblox',
+    label: 'Roblox & Games',
+    description: 'รวมการ์ดโปรเจคหมวด Roblox & Games (3 โปรเจค)',
+  },
+  proj_trading: {
+    group: 'projects',
+    roomName: '#🪙-trading-bot',
+    label: 'Trading & Risk Guard',
+    description: 'รวมการ์ดโปรเจคหมวด Trading & Risk Guard (2 โปรเจค)',
+  },
+  proj_content: {
+    group: 'projects',
+    roomName: '#🎬-content-radar',
+    label: 'YouTube & Content Radar',
+    description: 'รวมการ์ดโปรเจคหมวด YouTube & Content Radar (1 โปรเจค)',
+  },
+  proj_iot: {
+    group: 'projects',
+    roomName: '#⌚-iot-music',
+    label: 'Smartwatch & AI Music',
+    description: 'รวมการ์ดโปรเจคหมวด Smartwatch & AI Music Hardware (2 โปรเจค)',
   },
 };
 
