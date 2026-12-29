@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Terminal,
   ToggleLeft,
   ToggleRight,
   Trash2,
@@ -23,6 +24,7 @@ import {
   CATEGORY_META,
   CENTRAL_SHEET_ID,
   CENTRAL_SHEET_URL,
+  DEFAULT_DISCORD_APP_ID,
   DISCORD_CHANNEL_META,
   DISCORD_CHANNEL_ORDER,
   DISCORD_GROUP_META,
@@ -37,6 +39,7 @@ import { fetchFromAppsScript, isValidAppsScriptUrl } from '../services/sheetsSyn
 
 const DISCORD_WEBHOOK_REGEX = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
 const GITHUB_SECRETS_URL = 'https://github.com/sxnisalways/Dairy-radar/settings/secrets/actions';
+const INTERACTIONS_ENDPOINT_URL = 'https://daily-radar-sepia.vercel.app/api/discord-interactions';
 const DISCORD_GROUP_ORDER: DiscordChannelGroup[] = ['radar', 'system'];
 const TOTAL_DISCORD_ROOMS = DISCORD_CHANNEL_ORDER.length;
 
@@ -92,6 +95,12 @@ export function SettingsTab({
   const [discordTestState, setDiscordTestState] = useState<'idle' | 'sending' | 'ok' | 'error'>('idle');
   const [discordTestMessage, setDiscordTestMessage] = useState('');
   const [copiedSecret, setCopiedSecret] = useState<'urgent' | 'deploys' | null>(null);
+
+  // Discord Slash Commands state (uses memory-only botToken above)
+  const [appIdInput, setAppIdInput] = useState(DEFAULT_DISCORD_APP_ID);
+  const [registerState, setRegisterState] = useState<'idle' | 'running' | 'ok' | 'error'>('idle');
+  const [registerMessage, setRegisterMessage] = useState('');
+  const [copiedEndpoint, setCopiedEndpoint] = useState(false);
 
   useEffect(() => {
     setUrlInput(appsScriptUrl);
@@ -351,6 +360,79 @@ export function SettingsTab({
     }
   };
 
+  const handleRegisterCommands = async () => {
+    const cleanAppId = appIdInput.trim();
+    const cleanGuildId = serverIdInput.trim();
+    const cleanToken = botToken.trim();
+
+    if (!/^\d{10,25}$/.test(cleanAppId)) {
+      setRegisterState('error');
+      setRegisterMessage('Application ID ต้องเป็นตัวเลข Discord Snowflake ที่ถูกต้อง');
+      return;
+    }
+    if (!/^\d{10,25}$/.test(cleanGuildId)) {
+      setRegisterState('error');
+      setRegisterMessage('Server ID (Guild ID) ต้องเป็นตัวเลข Discord Snowflake ที่ถูกต้อง');
+      return;
+    }
+    if (!cleanToken) {
+      setRegisterState('error');
+      setRegisterMessage('กรุณาวาง Bot Token ในช่องด้านบนก่อนกดลงทะเบียนคำสั่ง');
+      return;
+    }
+
+    setRegisterState('running');
+    setRegisterMessage('กำลังลงทะเบียนคำสั่ง /check, /idea, /note ในเซิร์ฟเวอร์ Discord...');
+
+    try {
+      const res = await fetch('/api/discord-register-commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botToken: cleanToken,
+          applicationId: cleanAppId,
+          guildId: cleanGuildId,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        status?: string;
+        count?: number;
+        commands?: string[];
+        message?: string;
+      };
+
+      if (!res.ok || data.status !== 'ok') {
+        setRegisterState('error');
+        setRegisterMessage(data.message || `ลงทะเบียนคำสั่งไม่สำเร็จ (HTTP ${res.status})`);
+        return;
+      }
+
+      const cmdList = Array.isArray(data.commands)
+        ? data.commands.map((c) => `/${c}`).join(', ')
+        : '/check, /idea, /note';
+      setBotToken('');
+      setRegisterState('ok');
+      setRegisterMessage(
+        `ลงทะเบียนสำเร็จ ${data.count ?? 3} คำสั่ง (${cmdList})! ล้าง Bot Token ออกจากหน้าจอแล้ว คำสั่งพร้อมใช้งานใน Discord ทันที`
+      );
+    } catch {
+      setRegisterState('error');
+      setRegisterMessage('ไม่สามารถเรียก /api/discord-register-commands ได้ กรุณาลองใหม่อีกครั้ง');
+    }
+  };
+
+  const handleCopyInteractionsUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(INTERACTIONS_ENDPOINT_URL);
+      setCopiedEndpoint(true);
+      window.setTimeout(() => setCopiedEndpoint(false), 2500);
+    } catch {
+      setRegisterState('error');
+      setRegisterMessage('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอก Interactions Endpoint URL ด้วยตนเอง');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Discord Hub (TASK-002 + TASK-003) */}
@@ -578,6 +660,128 @@ export function SettingsTab({
                 )}
               </span>
             </button>
+          </div>
+        </div>
+
+        {/* Slash Commands (/check, /idea, /note) — TASK-004 */}
+        <div className="bg-stone-soft border border-divider p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-rust flex items-center gap-1.5">
+                <Terminal className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>Serverless HTTP Interactions · Zero VPS</span>
+              </p>
+              <h3 className="editorial-serif text-lg font-bold text-ink mt-0.5">
+                Slash Commands (/check, /idea, /note)
+              </h3>
+              <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
+                ใช้ Bot Token ในช่องด้านบน (เฉพาะในหน่วยความจำ ไม่บันทึกลงเครื่อง) เพื่อลงทะเบียนคำสั่งเข้าเซิร์ฟเวอร์ Discord ของคุณทันที
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] gap-3 items-end">
+            <div className="min-w-0">
+              <label
+                htmlFor="discord-app-id"
+                className="block text-sm font-semibold text-ink mb-1"
+              >
+                Discord Application ID
+              </label>
+              <input
+                id="discord-app-id"
+                type="text"
+                inputMode="numeric"
+                value={appIdInput}
+                onChange={(e) => setAppIdInput(e.target.value)}
+                placeholder={DEFAULT_DISCORD_APP_ID}
+                className="w-full min-h-[44px] px-3 py-2 bg-paper border border-divider text-sm text-ink font-mono placeholder:text-ink-subtle focus:outline-none focus:border-amber-rust"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleRegisterCommands()}
+              disabled={registerState === 'running'}
+              className="touch-target px-4 py-2.5 bg-ink text-paper hover:bg-amber-rust text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              {registerState === 'running' ? (
+                <RefreshCw className="size-4 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <Terminal className="size-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>ลงทะเบียนคำสั่ง /check, /idea, /note</span>
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="discord-interactions-url"
+              className="block text-xs font-semibold text-ink"
+            >
+              Interactions Endpoint URL
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2 min-w-0">
+              <input
+                id="discord-interactions-url"
+                type="text"
+                readOnly
+                value={INTERACTIONS_ENDPOINT_URL}
+                onFocus={(e) => e.currentTarget.select()}
+                className="flex-1 min-w-0 min-h-[44px] px-3 py-2 bg-paper border border-divider text-xs sm:text-sm text-ink font-mono focus:outline-none focus:border-amber-rust"
+              />
+              <button
+                type="button"
+                onClick={() => void handleCopyInteractionsUrl()}
+                className="touch-target px-4 py-2 border border-ink bg-paper text-ink hover:bg-stone-warm text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                {copiedEndpoint ? (
+                  <>
+                    <Check className="size-4 text-forest" aria-hidden="true" />
+                    <span className="text-forest">คัดลอกแล้ว</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-4" aria-hidden="true" />
+                    <span>คัดลอก URL</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {registerMessage && (
+            <div
+              role="status"
+              className={`p-3 border text-xs sm:text-sm flex items-start gap-2 ${
+                registerState === 'ok'
+                  ? 'bg-forest-soft border-forest text-forest'
+                  : registerState === 'error'
+                    ? 'bg-crimson-soft border-crimson text-crimson'
+                    : 'bg-paper border-divider text-ink'
+              }`}
+            >
+              {registerState === 'ok' ? (
+                <CheckCircle2 className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : registerState === 'error' ? (
+                <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="size-4 shrink-0 mt-0.5 animate-spin" aria-hidden="true" />
+              )}
+              <span>{registerMessage}</span>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-divider/80 text-xs text-ink-muted space-y-1.5">
+            <p className="font-semibold text-ink">ตั้งค่าให้คำสั่งตอบกลับจริง (2 ขั้นตอน):</p>
+            <ol className="list-decimal list-inside space-y-1 leading-relaxed">
+              <li>
+                เพิ่มค่า <code className="bg-stone-warm px-1 text-ink">DISCORD_PUBLIC_KEY</code> (จาก Discord Developer Portal → General Information → Public Key) ลงใน <strong>Vercel Environment Variables</strong> แล้ว Redeploy
+              </li>
+              <li>
+                วาง Interactions Endpoint URL ด้านบนใน <strong>Discord Developer Portal → General Information → Interactions Endpoint URL</strong> แล้วกด Save Changes
+              </li>
+            </ol>
           </div>
         </div>
 

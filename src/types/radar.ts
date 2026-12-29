@@ -171,6 +171,7 @@ export interface DiscordChannelStatus {
 }
 
 export const DEFAULT_DISCORD_SERVER_ID = '1587346254889877557';
+export const DEFAULT_DISCORD_APP_ID = '1587347616641982497';
 
 export const EMPTY_DISCORD_WEBHOOKS: DiscordWebhooks = {
   urgent: '',
