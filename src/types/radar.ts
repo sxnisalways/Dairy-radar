@@ -1,0 +1,149 @@
+export type CategoryKey = 'all' | 'antigravity' | 'gold' | 'science' | 'general';
+
+export type AlertCategory = Exclude<CategoryKey, 'all'>;
+
+export type StatusFilter = 'all' | 'unread' | 'urgent' | 'pinned';
+
+export type UrgencyLevel = 'urgent' | 'high' | 'normal';
+
+export type AlertStatus = 'unread' | 'read';
+
+export type FeedbackValue = '' | 'like' | 'dislike';
+
+export type PrimaryTab = 'feed' | 'preferences' | 'settings';
+
+export type RuleType = 'boost' | 'mute';
+
+export type AlertOrigin = 'agy_live' | 'google_sheet' | 'seed';
+
+export interface AlertItem {
+  Alert_ID: string;
+  Timestamp_ICT: string;
+  ISO_Timestamp: string;
+  Category: AlertCategory;
+  Urgency: UrgencyLevel;
+  Title: string;
+  Summary: string;
+  Tags: string;
+  Source_Name: string;
+  Source_URL: string;
+  AI_Reason: string;
+  Status: AlertStatus;
+  Pinned: boolean;
+  Feedback: FeedbackValue;
+  origin: AlertOrigin;
+  rawAuthor?: string;
+  rawTrigger?: string;
+  rawModels?: string[];
+  rawPlans?: string[];
+  echoCount?: number;
+}
+
+export interface AIPreferenceRule {
+  Rule_ID: string;
+  Category: CategoryKey;
+  Rule_Type: RuleType;
+  Rule_Text: string;
+  Active: boolean;
+  Source: string;
+  Updated_At: string;
+}
+
+export interface WatchlistRule {
+  Watch_ID: string;
+  Title: string;
+  Category: AlertCategory;
+  Priority: UrgencyLevel;
+  Filter_Criteria: string;
+  Active: boolean;
+  Schedule_Mode: string;
+}
+
+export interface AgySourceRef {
+  id?: string;
+  author?: string;
+  url?: string;
+  posted_at?: string;
+  role?: string;
+  type?: string;
+}
+
+export interface AgyResetEvent {
+  id: string;
+  announced_at: string;
+  kind?: string;
+  models?: string[];
+  plans?: string[];
+  trigger?: string;
+  limit_change?: string | null;
+  note?: string | null;
+  text: string;
+  source?: AgySourceRef;
+  sources?: AgySourceRef[];
+}
+
+export interface AgyStatusResponse {
+  data: {
+    latest_reset: AgyResetEvent | null;
+    scheduled_reset: AgyResetEvent | null;
+    active_watch: Record<string, unknown> | null;
+    stats: {
+      total: number;
+      last_reset_at: string | null;
+      days_since_last: number | null;
+      avg_interval_days: number | null;
+      median_interval_days: number | null;
+      longest_gap_days: number | null;
+      median_pickup_minutes: number | null;
+      pickup_count: number | null;
+    };
+    checks: {
+      last_checked_at: string | null;
+      delayed: boolean;
+    };
+  };
+  meta: {
+    api_version: string;
+    generated_at: string;
+    attribution: string;
+  };
+}
+
+export interface AgyResetsResponse {
+  data: AgyResetEvent[];
+  pagination?: {
+    has_more: boolean;
+    next_cursor?: string;
+  };
+  meta: {
+    api_version: string;
+    generated_at: string;
+    attribution: string;
+  };
+}
+
+export interface SheetSyncPayload {
+  Alerts_Feed?: Record<string, unknown>[];
+  AI_Preferences?: Record<string, unknown>[];
+  Watchlist_Rules?: Record<string, unknown>[];
+  updated_at?: string;
+  spreadsheet_id?: string;
+  status?: string;
+}
+
+export type SyncHealth = 'idle' | 'syncing' | 'live' | 'fallback' | 'error';
+
+export const CATEGORY_META: Record<CategoryKey, { label: string; shortLabel: string }> = {
+  all: { label: 'ทั้งหมด', shortLabel: 'ทั้งหมด' },
+  antigravity: { label: 'Antigravity & AI', shortLabel: 'AGY & AI' },
+  gold: { label: 'ทองคำ & ข่าวแดง', shortLabel: 'ทองคำ' },
+  science: { label: 'ไอเดียคลิปวิทย์', shortLabel: 'คลิปวิทย์' },
+  general: { label: 'ทั่วไป', shortLabel: 'ทั่วไป' },
+};
+
+export const CATEGORY_ORDER: CategoryKey[] = ['all', 'antigravity', 'gold', 'science', 'general'];
+
+export const ALERT_CATEGORIES: AlertCategory[] = ['antigravity', 'gold', 'science', 'general'];
+
+export const CENTRAL_SHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
+export const CENTRAL_SHEET_URL = `https://docs.google.com/spreadsheets/d/${CENTRAL_SHEET_ID}/edit`;

@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #FAF7F2;
+  --color-stone-soft: #F3EEE5;
+  --color-stone-warm: #EFE9DE;
+  --color-ink: #1C1917;
+  --color-ink-muted: #57534E;
+  --color-ink-subtle: #78716C;
+  --color-amber-rust: #B45309;
+  --color-amber-rust-dark: #92400E;
+  --color-amber-rust-soft: #FEF3C7;
+  --color-crimson: #B91C1C;
+  --color-crimson-soft: #FEE2E2;
+  --color-divider: #D6CEC2;
+  --color-forest: #166534;
+  --color-forest-soft: #DCFCE7;
+
+  --font-serif-editorial: "Noto Serif Thai", Georgia, "Times New Roman", serif;
+  --font-sans-editorial: "IBM Plex Sans Thai", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans-editorial);
+    scroll-padding-top: calc(7.5rem + env(safe-area-inset-top, 0px));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    min-block-size: 100dvh;
+    overflow-wrap: break-word;
+    margin: 0;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  p, li {
+    text-wrap: pretty;
+  }
+
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+
+  /* Subtle warm paper grain feel without heavy textures */
+  .paper-masthead-rule {
+    border-top: 2px solid var(--color-ink);
+    border-bottom: 1px solid var(--color-ink);
+  }
+
+  .editorial-serif {
+    font-family: var(--font-serif-editorial);
+  }
+}
+
+/* Native <dialog> modal rules following Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-ink);
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  max-inline-size: min(44rem, calc(100vw - 1.5rem));
+  inline-size: 100%;
+  max-block-size: calc(100dvh - 2rem);
+  overflow-y: auto;
+  box-shadow: 0 24px 60px rgba(28, 25, 23, 0.22);
+}
+
+dialog::backdrop {
+  background-color: rgba(28, 25, 23, 0.56);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Safe area helpers for iPad / iPhone standalone PWA */
+.safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-bottom {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+}
+
+.safe-x {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Accessible touch targets (minimum 44px on touch or action controls) */
+.touch-target {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+
+/* Subtle horizontal scroll container for pill rows on narrow mobile viewports */
+.pill-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pill-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: dialog-in 180ms ease-out;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.live-pulse {
+  animation: pulse-dot 2s ease-in-out infinite;
+}

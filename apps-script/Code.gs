@@ -1,0 +1,423 @@
+/**
+ * The Daily Radar — Google Apps Script 2-Way Sync & Polling Backend
+ * Target Spreadsheet ID: 1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY
+ *
+ * Tabs & Exact Column Schemas:
+ * - Alerts_Feed:     Alert_ID, Timestamp_ICT, Category, Urgency, Title, Summary, Tags, Source_Name, Source_URL, AI_Reason, Status, Pinned, Feedback
+ * - AI_Preferences:  Rule_ID, Category, Rule_Type, Rule_Text, Active, Source, Updated_At
+ * - Watchlist_Rules: Watch_ID, Title, Category, Priority, Filter_Criteria, Active, Schedule_Mode
+ *
+ * Optional Script Properties (Project Settings -> Script Properties):
+ * - SPREADSHEET_ID     (defaults to 1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY)
+ * - TELEGRAM_BOT_TOKEN (optional, enables Telegram alerts on new AGY resets)
+ * - TELEGRAM_CHAT_ID   (optional, target Telegram chat or channel ID)
+ */
+
+var DEFAULT_SPREADSHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
+var AGY_RESETS_URL = 'https://agyresets.com/api/v1/resets?limit=5';
+var BANGKOK_TZ = 'Asia/Bangkok';
+
+var SCHEMAS = {
+  Alerts_Feed: [
+    'Alert_ID',
+    'Timestamp_ICT',
+    'Category',
+    'Urgency',
+    'Title',
+    'Summary',
+    'Tags',
+    'Source_Name',
+    'Source_URL',
+    'AI_Reason',
+    'Status',
+    'Pinned',
+    'Feedback',
+  ],
+  AI_Preferences: [
+    'Rule_ID',
+    'Category',
+    'Rule_Type',
+    'Rule_Text',
+    'Active',
+    'Source',
+    'Updated_At',
+  ],
+  Watchlist_Rules: [
+    'Watch_ID',
+    'Title',
+    'Category',
+    'Priority',
+    'Filter_Criteria',
+    'Active',
+    'Schedule_Mode',
+  ],
+};
+
+function getSpreadsheet_() {
+  var props = PropertiesService.getScriptProperties();
+  var sheetId = props.getProperty('SPREADSHEET_ID') || DEFAULT_SPREADSHEET_ID;
+  return SpreadsheetApp.openById(sheetId);
+}
+
+function ensureSheet_(ss, tabName) {
+  var sheet = ss.getSheetByName(tabName);
+  var headers = SCHEMAS[tabName];
+  if (!sheet) {
+    sheet = ss.insertSheet(tabName);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/**
+ * Optional one-time initializer to ensure all 3 tabs and exact headers exist.
+ */
+function setupSheets() {
+  var ss = getSpreadsheet_();
+  Object.keys(SCHEMAS).forEach(function (tabName) {
+    ensureSheet_(ss, tabName);
+  });
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function readTabAsObjects_(ss, tabName) {
+  var sheet = ensureSheet_(ss, tabName);
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return [];
+
+  var headers = values[0].map(function (h) {
+    return String(h).trim();
+  });
+  var rows = [];
+
+  for (var i = 1; i < values.length; i++) {
+    var row = values[i];
+    var isEmpty = row.every(function (cell) {
+      return cell === '' || cell === null || cell === undefined;
+    });
+    if (isEmpty) continue;
+
+    var record = {};
+    for (var c = 0; c < headers.length; c++) {
+      var val = row[c];
+      if (val instanceof Date) {
+        record[headers[c]] = formatBangkokStamp_(val);
+      } else {
+        record[headers[c]] = val;
+      }
+    }
+    rows.push(record);
+  }
+  return rows;
+}
+
+function findRowIndexById_(sheet, idColumnName, targetId) {
+  var values = sheet.getDataRange().getValues();
+  if (values.length <= 1) return -1;
+  var headers = values[0].map(function (h) {
+    return String(h).trim();
+  });
+  var colIdx = headers.indexOf(idColumnName);
+  if (colIdx === -1) return -1;
+
+  for (var i = 1; i < values.length; i++) {
+    if (String(values[i][colIdx]).trim() === String(targetId).trim()) {
+      return i + 1; // 1-indexed sheet row
+    }
+  }
+  return -1;
+}
+
+function upsertRecord_(sheet, tabName, idColumnName, record) {
+  var headers = SCHEMAS[tabName];
+  var targetId = record[idColumnName];
+  var rowValues = headers.map(function (h) {
+    var val = record[h];
+    return val === undefined || val === null ? '' : val;
+  });
+
+  var rowIndex = findRowIndexById_(sheet, idColumnName, targetId);
+  if (rowIndex > 0) {
+    sheet.getRange(rowIndex, 1, 1, headers.length).setValues([rowValues]);
+    return { updated: true, row: rowIndex };
+  }
+  sheet.appendRow(rowValues);
+  return { inserted: true, row: sheet.getLastRow() };
+}
+
+function setFieldById_(sheet, tabName, idColumnName, targetId, fieldName, value) {
+  var headers = SCHEMAS[tabName];
+  var colIdx = headers.indexOf(fieldName);
+  if (colIdx === -1) return false;
+  var rowIndex = findRowIndexById_(sheet, idColumnName, targetId);
+  if (rowIndex === -1) return false;
+  sheet.getRange(rowIndex, colIdx + 1).setValue(value);
+  return true;
+}
+
+function deleteRowById_(sheet, idColumnName, targetId) {
+  var rowIndex = findRowIndexById_(sheet, idColumnName, targetId);
+  if (rowIndex === -1) return false;
+  sheet.deleteRow(rowIndex);
+  return true;
+}
+
+function formatBangkokStamp_(dateObj) {
+  var d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+  if (isNaN(d.getTime())) {
+    d = new Date();
+  }
+  return Utilities.formatDate(d, BANGKOK_TZ, 'yyyy-MM-dd HH:mm') + ' ICT';
+}
+
+/**
+ * HTTP GET handler — serves complete structured JSON payload across all 3 tabs.
+ */
+function doGet(e) {
+  try {
+    var ss = getSpreadsheet_();
+    var payload = {
+      status: 'ok',
+      spreadsheet_id: ss.getId(),
+      updated_at: new Date().toISOString(),
+      Alerts_Feed: readTabAsObjects_(ss, 'Alerts_Feed'),
+      AI_Preferences: readTabAsObjects_(ss, 'AI_Preferences'),
+      Watchlist_Rules: readTabAsObjects_(ss, 'Watchlist_Rules'),
+    };
+    return jsonResponse_(payload);
+  } catch (err) {
+    return jsonResponse_({
+      status: 'error',
+      message: String(err),
+    });
+  }
+}
+
+/**
+ * HTTP POST handler — processes two-way transactional mutations from The Daily Radar PWA.
+ * Accepts JSON body (sent as text/plain;charset=utf-8 to avoid GAS CORS preflight issues).
+ */
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse_({ status: 'error', message: 'Missing POST body' });
+    }
+
+    var body = JSON.parse(e.postData.contents);
+    var action = String(body.action || '').trim();
+    var ss = getSpreadsheet_();
+
+    if (action === 'toggle_read') {
+      var alertsSheet = ensureSheet_(ss, 'Alerts_Feed');
+      var statusVal = body.Status === 'read' ? 'read' : 'unread';
+      var updated = setFieldById_(alertsSheet, 'Alerts_Feed', 'Alert_ID', body.Alert_ID, 'Status', statusVal);
+      return jsonResponse_({ status: 'ok', action: action, updated: updated });
+    }
+
+    if (action === 'mark_all_read') {
+      var feedSheet = ensureSheet_(ss, 'Alerts_Feed');
+      var ids = Array.isArray(body.Alert_IDs) ? body.Alert_IDs : [];
+      var count = 0;
+      ids.forEach(function (id) {
+        if (setFieldById_(feedSheet, 'Alerts_Feed', 'Alert_ID', id, 'Status', 'read')) {
+          count += 1;
+        }
+      });
+      return jsonResponse_({ status: 'ok', action: action, updated_count: count });
+    }
+
+    if (action === 'toggle_pin') {
+      var pinSheet = ensureSheet_(ss, 'Alerts_Feed');
+      var pinnedVal = Boolean(body.Pinned);
+      var pinOk = setFieldById_(pinSheet, 'Alerts_Feed', 'Alert_ID', body.Alert_ID, 'Pinned', pinnedVal);
+      return jsonResponse_({ status: 'ok', action: action, updated: pinOk });
+    }
+
+    if (action === 'set_feedback') {
+      var fbSheet = ensureSheet_(ss, 'Alerts_Feed');
+      var fbVal = body.Feedback === 'like' || body.Feedback === 'dislike' ? body.Feedback : '';
+      var fbOk = setFieldById_(fbSheet, 'Alerts_Feed', 'Alert_ID', body.Alert_ID, 'Feedback', fbVal);
+      return jsonResponse_({ status: 'ok', action: action, updated: fbOk });
+    }
+
+    if (action === 'upsert_preference') {
+      var prefSheet = ensureSheet_(ss, 'AI_Preferences');
+      var prefRule = body.rule || {};
+      if (!prefRule.Rule_ID) {
+        prefRule.Rule_ID = 'pref-' + Date.now();
+      }
+      if (!prefRule.Updated_At) {
+        prefRule.Updated_At = formatBangkokStamp_(new Date());
+      }
+      var prefRes = upsertRecord_(prefSheet, 'AI_Preferences', 'Rule_ID', prefRule);
+      return jsonResponse_({ status: 'ok', action: action, result: prefRes });
+    }
+
+    if (action === 'delete_preference') {
+      var delPrefSheet = ensureSheet_(ss, 'AI_Preferences');
+      var delPrefOk = deleteRowById_(delPrefSheet, 'Rule_ID', body.Rule_ID);
+      return jsonResponse_({ status: 'ok', action: action, deleted: delPrefOk });
+    }
+
+    if (action === 'upsert_watchlist') {
+      var watchSheet = ensureSheet_(ss, 'Watchlist_Rules');
+      var watchRule = body.rule || {};
+      if (!watchRule.Watch_ID) {
+        watchRule.Watch_ID = 'watch-' + Date.now();
+      }
+      var watchRes = upsertRecord_(watchSheet, 'Watchlist_Rules', 'Watch_ID', watchRule);
+      return jsonResponse_({ status: 'ok', action: action, result: watchRes });
+    }
+
+    if (action === 'delete_watchlist') {
+      var delWatchSheet = ensureSheet_(ss, 'Watchlist_Rules');
+      var delWatchOk = deleteRowById_(delWatchSheet, 'Watch_ID', body.Watch_ID);
+      return jsonResponse_({ status: 'ok', action: action, deleted: delWatchOk });
+    }
+
+    return jsonResponse_({ status: 'error', message: 'Unknown action: ' + action });
+  } catch (err) {
+    return jsonResponse_({ status: 'error', message: String(err) });
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (ignore) {}
+  }
+}
+
+/**
+ * Scheduled Time-Driven Trigger function:
+ * Fetches the 5 newest Antigravity quota resets from AGY Resets Public API,
+ * deduplicates against existing Alerts_Feed rows using Alert_ID ("agy-<id>"),
+ * appends novel resets, and optionally notifies Telegram Bot if configured.
+ */
+function pollAgyResetsToSheet() {
+  var ss = getSpreadsheet_();
+  var sheet = ensureSheet_(ss, 'Alerts_Feed');
+
+  var existingValues = sheet.getDataRange().getValues();
+  var existingIds = {};
+  for (var i = 1; i < existingValues.length; i++) {
+    var existingId = String(existingValues[i][0] || '').trim();
+    if (existingId) {
+      existingIds[existingId] = true;
+    }
+  }
+
+  var response = UrlFetchApp.fetch(AGY_RESETS_URL, {
+    method: 'get',
+    muteHttpExceptions: true,
+    headers: { Accept: 'application/json' },
+  });
+
+  if (response.getResponseCode() !== 200) {
+    Logger.log('AGY Resets API returned HTTP ' + response.getResponseCode());
+    return { status: 'error', code: response.getResponseCode() };
+  }
+
+  var parsed = JSON.parse(response.getContentText());
+  var events = Array.isArray(parsed.data) ? parsed.data : [];
+  var added = [];
+
+  // Iterate oldest-to-newest among the 5 fetched so appends remain chronological
+  for (var j = events.length - 1; j >= 0; j--) {
+    var ev = events[j];
+    var alertId = 'agy-' + String(ev.id);
+    if (existingIds[alertId]) continue;
+
+    var announcedMs = Date.parse(ev.announced_at || '');
+    var isRecent = !isNaN(announcedMs) && (Date.now() - announcedMs) <= 24 * 60 * 60 * 1000;
+    var models = Array.isArray(ev.models) ? ev.models.join(', ') : 'Antigravity';
+    var plans = Array.isArray(ev.plans) ? ev.plans.join(', ') : 'unspecified';
+    var author = ev.source && ev.source.author ? ev.source.author : 'agyresets';
+    var sourceUrl = ev.source && ev.source.url ? ev.source.url : 'https://agyresets.com/';
+    var timestampIct = formatBangkokStamp_(ev.announced_at || new Date());
+    var title = 'รีเซ็ตโควต้า ' + models + ' (' + plans + ')';
+    var summary = String(ev.text || '').trim();
+    var tags = ['Antigravity', 'Quota Reset', models, ev.trigger || 'update']
+      .filter(Boolean)
+      .join(', ');
+    var aiReason = isRecent
+      ? 'ประกาศรีเซ็ตโควต้าภายใน 24 ชม. ล่าสุดจาก AGY Resets (@' + author + ')'
+      : 'บันทึกประวัติรีเซ็ตโควต้าจาก AGY Resets (@' + author + ')';
+
+    var newRow = [
+      alertId,
+      timestampIct,
+      'antigravity',
+      isRecent ? 'urgent' : 'high',
+      title,
+      summary,
+      tags,
+      'AGY Resets (@' + author + ')',
+      sourceUrl,
+      aiReason,
+      'unread',
+      false,
+      '',
+    ];
+
+    sheet.appendRow(newRow);
+    existingIds[alertId] = true;
+    added.push({
+      Alert_ID: alertId,
+      Title: title,
+      Timestamp_ICT: timestampIct,
+      Summary: summary,
+      Source_URL: sourceUrl,
+    });
+  }
+
+  if (added.length > 0) {
+    dispatchTelegramAlerts_(added);
+  }
+
+  return { status: 'ok', added_count: added.length };
+}
+
+function dispatchTelegramAlerts_(items) {
+  var props = PropertiesService.getScriptProperties();
+  var token = props.getProperty('TELEGRAM_BOT_TOKEN');
+  var chatId = props.getProperty('TELEGRAM_CHAT_ID');
+  if (!token || !chatId) return;
+
+  var endpoint = 'https://api.telegram.org/bot' + token + '/sendMessage';
+
+  items.forEach(function (item) {
+    var message =
+      '🚨 The Daily Radar\n' +
+      item.Title + '\n' +
+      'เวลา: ' + item.Timestamp_ICT + '\n\n' +
+      item.Summary.slice(0, 500) + '\n\n' +
+      'ต้นฉบับ: ' + item.Source_URL + '\n' +
+      'Data from AGY Resets: https://agyresets.com/';
+
+    try {
+      UrlFetchApp.fetch(endpoint, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify({
+          chat_id: chatId,
+          text: message,
+          disable_web_page_preview: false,
+        }),
+      });
+    } catch (err) {
+      Logger.log('Telegram dispatch error: ' + err);
+    }
+  });
+}
