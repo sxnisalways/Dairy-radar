@@ -1,0 +1,120 @@
+name: Deploy Discord Notifier
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify-discord-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Send GitHub push & deploy embed to Discord
+        env:
+          DISCORD_WEBHOOK_DEPLOYS: ${{ secrets.DISCORD_WEBHOOK_DEPLOYS }}
+          REPO_NAME: ${{ github.repository }}
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          ACTOR_NAME: ${{ github.actor }}
+          LIVE_URL: https://daily-radar-sepia.vercel.app
+        run: |
+          node --input-type=module <<'EOF'
+          import { execSync } from 'node:child_process';
+
+          const webhookUrl = (process.env.DISCORD_WEBHOOK_DEPLOYS || '').trim();
+          const webhookRegex = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
+
+          if (!webhookUrl) {
+            console.log(
+              'DISCORD_WEBHOOK_DEPLOYS is not set — skipping Discord deploy notification cleanly. ' +
+              'Add it under GitHub Repository Settings -> Secrets and variables -> Actions to enable automated deploy alerts.'
+            );
+            process.exit(0);
+          }
+
+          if (!webhookRegex.test(webhookUrl)) {
+            console.error('DISCORD_WEBHOOK_DEPLOYS does not match a valid Discord webhook URL.');
+            process.exit(1);
+          }
+
+          const repo = process.env.REPO_NAME || 'sxnisalways/Dairy-radar';
+          const branch = process.env.BRANCH_NAME || 'main';
+          const sha = process.env.COMMIT_SHA || '';
+          const shortSha = sha ? sha.slice(0, 7) : 'unknown';
+          const commitUrl = sha
+            ? `https://github.com/${repo}/commit/${sha}`
+            : `https://github.com/${repo}`;
+          const actor = process.env.ACTOR_NAME || 'unknown';
+          const liveUrl = process.env.LIVE_URL || 'https://daily-radar-sepia.vercel.app';
+
+          let commitMessage = (process.env.COMMIT_MESSAGE || '').trim();
+          if (!commitMessage) {
+            try {
+              commitMessage = execSync('git log -1 --pretty=%B', { encoding: 'utf8' }).trim();
+            } catch {
+              commitMessage = 'Manual workflow dispatch';
+            }
+          }
+          if (commitMessage.length > 900) {
+            commitMessage = `${commitMessage.slice(0, 899)}…`;
+          }
+
+          const ictTime =
+            new Intl.DateTimeFormat('th-TH', {
+              timeZone: 'Asia/Bangkok',
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }).format(new Date()) + ' น. (ICT)';
+
+          const payload = {
+            username: 'The Daily Radar Deploy Bot',
+            embeds: [
+              {
+                title: `🚀 Push & Vercel Deploy: ${repo} (${branch})`,
+                description: `**Commit:** [\`${shortSha}\`](${commitUrl})\n${commitMessage}`,
+                url: liveUrl,
+                color: 0xb45309,
+                fields: [
+                  { name: 'Repository', value: `\`${repo}\``, inline: true },
+                  { name: 'Branch', value: `\`${branch}\``, inline: true },
+                  { name: 'Actor', value: `\`${actor}\``, inline: true },
+                  { name: 'Live Production', value: `[${liveUrl}](${liveUrl})`, inline: false },
+                  { name: 'เวลา (ICT)', value: ictTime, inline: true },
+                ],
+                footer: {
+                  text: 'GitHub Push -> Vercel Production Notifier',
+                },
+                timestamp: new Date().toISOString(),
+              },
+            ],
+          };
+
+          const res = await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+
+          if (!res.ok) {
+            console.error(`Discord webhook rejected deploy notification (HTTP ${res.status}).`);
+            process.exit(1);
+          }
+
+          console.log(`Sent deploy notification for ${repo}@${shortSha} to Discord.`);
+          EOF

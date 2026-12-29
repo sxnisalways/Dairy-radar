@@ -10,10 +10,25 @@ type ApiResponse = {
   json: (body: unknown) => void;
 };
 
-type ChannelKey = 'urgent' | 'antigravity' | 'gold' | 'science' | 'general';
+type ChannelGroup = 'radar' | 'system';
+
+type ChannelKey =
+  | 'urgent'
+  | 'antigravity'
+  | 'gold'
+  | 'science'
+  | 'general'
+  | 'deploys'
+  | 'logs';
+
+interface CategorySpec {
+  group: ChannelGroup;
+  name: string;
+}
 
 interface ChannelSpec {
   key: ChannelKey;
+  group: ChannelGroup;
   name: string;
   topic: string;
 }
@@ -33,35 +48,56 @@ interface DiscordWebhook {
 
 const DISCORD_API_BASE = 'https://discord.com/api/v10';
 const DISCORD_USER_AGENT = 'DiscordBot (https://daily-radar-sepia.vercel.app, 1.0)';
-const CATEGORY_NAME = '📡 THE DAILY RADAR';
 const WEBHOOK_NAME = 'The Daily Radar';
 const LIVE_APP_URL = 'https://daily-radar-sepia.vercel.app';
+
+const CATEGORY_SPECS: CategorySpec[] = [
+  { group: 'radar', name: '📡 THE DAILY RADAR' },
+  { group: 'system', name: '🛠️ SYSTEM & DEPLOYS' },
+];
 
 const CHANNEL_SPECS: ChannelSpec[] = [
   {
     key: 'urgent',
+    group: 'radar',
     name: '🚨-breaking-urgent',
     topic: 'แจ้งเตือนด่วนพิเศษ: รีเซ็ตโควต้า Antigravity & ข่าวแดงสำคัญ',
   },
   {
     key: 'antigravity',
+    group: 'radar',
     name: '🤖-antigravity-ai',
     topic: 'อัปเดตโมเดล ฟีเจอร์ใหม่ และประกาศจากทีม Google Antigravity & AI',
   },
   {
     key: 'gold',
+    group: 'radar',
     name: '🪙-gold-red-news',
     topic: 'ข่าวแดงเศรษฐกิจสหรัฐฯ (FOMC, CPI, NFP) และทิศทางทองคำ XAUUSD',
   },
   {
     key: 'science',
+    group: 'radar',
     name: '🧪-science-ideas',
     topic: 'ข่าววิทยาศาสตร์แปลกใหม่ ปรากฏการณ์ดาราศาสตร์ และไอเดียคลิป Ineedafatcat',
   },
   {
     key: 'general',
+    group: 'radar',
     name: '📰-general-radar',
     topic: 'ข่าวสารทั่วไปและการแจ้งเตือนอื่นๆ จาก The Daily Radar',
+  },
+  {
+    key: 'deploys',
+    group: 'system',
+    name: '🚀-vercel-deploys',
+    topic: 'แจ้งเตือน GitHub Push & Vercel Production Deploy อัตโนมัติ',
+  },
+  {
+    key: 'logs',
+    group: 'system',
+    name: '🪵-system-logs',
+    topic: 'แจ้งเตือน Error, API ล่ม และสถานะระบบของเว็บแอปทุกตัว',
   },
 ];
 
@@ -181,37 +217,60 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     const existingChannels = existingRes.data;
 
-    // 2. Find or create Category: 📡 THE DAILY RADAR
-    let category = existingChannels.find(
-      (c) => c.type === 4 && normalizeChannelName(c.name) === normalizeChannelName(CATEGORY_NAME)
-    );
+    // 2. Find or create both categories idempotently
+    const categoryMap = new Map<ChannelGroup, DiscordChannel>();
+    const categoriesResult: Array<{
+      group: ChannelGroup;
+      id: string;
+      name: string;
+      created: boolean;
+    }> = [];
 
-    if (!category) {
-      const createCat = await discordRequest<DiscordChannel>(
-        botToken,
-        `/guilds/${serverId}/channels`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            name: CATEGORY_NAME,
-            type: 4,
-          }),
-        }
+    for (const catSpec of CATEGORY_SPECS) {
+      let category = existingChannels.find(
+        (c) => c.type === 4 && normalizeChannelName(c.name) === normalizeChannelName(catSpec.name)
       );
+      let catCreated = false;
 
-      if (!createCat.ok || !createCat.data) {
-        res.status(createCat.status === 403 ? 403 : 502).json({
-          status: 'error',
-          message: `สร้างหมวดหมู่ไม่สำเร็จ: ${createCat.errorMessage}`,
-        });
-        return;
+      if (!category) {
+        const createCat = await discordRequest<DiscordChannel>(
+          botToken,
+          `/guilds/${serverId}/channels`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              name: catSpec.name,
+              type: 4,
+            }),
+          }
+        );
+
+        if (!createCat.ok || !createCat.data) {
+          res.status(createCat.status === 403 ? 403 : 502).json({
+            status: 'error',
+            message: `สร้างหมวดหมู่ ${catSpec.name} ไม่สำเร็จ: ${createCat.errorMessage}`,
+          });
+          return;
+        }
+        category = createCat.data;
+        catCreated = true;
       }
-      category = createCat.data;
+
+      categoryMap.set(catSpec.group, category);
+      categoriesResult.push({
+        group: catSpec.group,
+        id: category.id,
+        name: category.name,
+        created: catCreated,
+      });
     }
 
-    // 3. Idempotently ensure 5 text channels and 1 webhook per channel
+    const radarCategory = categoryMap.get('radar')!;
+
+    // 3. Idempotently ensure all 7 text channels and 1 webhook per channel
     const channelsResult: Array<{
       key: ChannelKey;
+      group: ChannelGroup;
       id: string;
       name: string;
       created: boolean;
@@ -224,14 +283,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       gold: '',
       science: '',
       general: '',
+      deploys: '',
+      logs: '',
     };
 
     for (const spec of CHANNEL_SPECS) {
+      const parentCategory = categoryMap.get(spec.group)!;
+
       let channel = existingChannels.find(
         (c) =>
           c.type === 0 &&
           normalizeChannelName(c.name) === normalizeChannelName(spec.name) &&
-          (!c.parent_id || c.parent_id === category.id)
+          (!c.parent_id || c.parent_id === parentCategory.id)
       );
 
       let channelCreated = false;
@@ -251,7 +314,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
             body: JSON.stringify({
               name: spec.name,
               type: 0,
-              parent_id: category.id,
+              parent_id: parentCategory.id,
               topic: spec.topic,
             }),
           }
@@ -314,6 +377,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
       channelsResult.push({
         key: spec.key,
+        group: spec.group,
         id: channel.id,
         name: channel.name,
         created: channelCreated,
@@ -336,15 +400,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           username: WEBHOOK_NAME,
           embeds: [
             {
-              title: '✅ เชื่อมต่อ The Daily Radar Discord Hub สำเร็จ!',
+              title: '✅ เชื่อมต่อ The Daily Radar Discord Hub (7 ห้อง) สำเร็จ!',
               description:
-                'สร้างหมวดหมู่ **📡 THE DAILY RADAR** พร้อม 5 ห้องข่าวและ Webhook เรียบร้อยแล้ว\n\n' +
-                `เปิดเว็บแอป: [The Daily Radar](${LIVE_APP_URL})\n` +
+                'จัดโครงสร้าง 2 หมวดหมู่ พร้อม 7 ห้องข่าวและระบบแจ้งเตือนเรียบร้อยแล้ว\n\n' +
+                `เปิดเว็บแอป: [The Daily Radar](${LIVE_APP_URL})\n\n` +
+                '**📡 THE DAILY RADAR**\n' +
                 '• `🚨-breaking-urgent` — ข่าวด่วน & รีเซ็ตโควต้า Antigravity\n' +
                 '• `🤖-antigravity-ai` — อัปเดตโมเดลและฟีเจอร์ AI\n' +
                 '• `🪙-gold-red-news` — ข่าวแดงสหรัฐฯ และทองคำ XAUUSD\n' +
                 '• `🧪-science-ideas` — ไอเดียคลิปวิทย์ Ineedafatcat\n' +
-                '• `📰-general-radar` — ข่าวทั่วไปอื่นๆ',
+                '• `📰-general-radar` — ข่าวทั่วไปอื่นๆ\n\n' +
+                '**🛠️ SYSTEM & DEPLOYS**\n' +
+                '• `🚀-vercel-deploys` — แจ้งเตือน GitHub Push & Vercel Deploy\n' +
+                '• `🪵-system-logs` — แจ้งเตือน Error, API ล่ม และสถานะระบบ',
               url: LIVE_APP_URL,
               color: 0xb45309,
               fields: [
@@ -355,7 +423,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
                 },
                 {
                   name: 'จำนวนห้องที่พร้อมใช้งาน',
-                  value: '5 ห้อง + 5 Webhooks',
+                  value: '7 ห้อง + 7 Webhooks',
                   inline: true,
                 },
               ],
@@ -373,7 +441,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
     res.status(200).json({
       status: 'ok',
-      category: { id: category.id, name: category.name },
+      category: { id: radarCategory.id, name: radarCategory.name },
+      categories: categoriesResult,
       channels: channelsResult,
       webhooks,
     });

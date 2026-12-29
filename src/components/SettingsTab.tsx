@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Bell,
+  Bug,
   Check,
   CheckCircle2,
   Copy,
   Database,
   ExternalLink,
+  KeyRound,
   MessageSquare,
   RefreshCw,
   RotateCcw,
@@ -23,6 +25,8 @@ import {
   CENTRAL_SHEET_URL,
   DISCORD_CHANNEL_META,
   DISCORD_CHANNEL_ORDER,
+  DISCORD_GROUP_META,
+  type DiscordChannelGroup,
   type DiscordChannelKey,
   type DiscordChannelStatus,
   type DiscordWebhooks,
@@ -32,6 +36,9 @@ import { AGY_BASE_URL } from '../services/agyApi';
 import { fetchFromAppsScript, isValidAppsScriptUrl } from '../services/sheetsSync';
 
 const DISCORD_WEBHOOK_REGEX = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
+const GITHUB_SECRETS_URL = 'https://github.com/sxnisalways/Dairy-radar/settings/secrets/actions';
+const DISCORD_GROUP_ORDER: DiscordChannelGroup[] = ['radar', 'system'];
+const TOTAL_DISCORD_ROOMS = DISCORD_CHANNEL_ORDER.length;
 
 interface SettingsTabProps {
   watchlist: WatchlistRule[];
@@ -84,7 +91,7 @@ export function SettingsTab({
   const [webhookDraft, setWebhookDraft] = useState<DiscordWebhooks>(discordWebhooks);
   const [discordTestState, setDiscordTestState] = useState<'idle' | 'sending' | 'ok' | 'error'>('idle');
   const [discordTestMessage, setDiscordTestMessage] = useState('');
-  const [copiedUrgent, setCopiedUrgent] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState<'urgent' | 'deploys' | null>(null);
 
   useEffect(() => {
     setUrlInput(appsScriptUrl);
@@ -165,7 +172,9 @@ export function SettingsTab({
 
     onSaveDiscordServerId(cleanServerId);
     setSetupState('running');
-    setSetupMessage('กำลังสร้างหมวดหมู่ 📡 THE DAILY RADAR, ห้องข่าว 5 ห้อง และ Webhook...');
+    setSetupMessage(
+      'กำลังสร้างหมวดหมู่ 📡 THE DAILY RADAR และ 🛠️ SYSTEM & DEPLOYS (ครบ 7 ห้อง + Webhook)...'
+    );
     setSetupChannels([]);
 
     try {
@@ -197,6 +206,8 @@ export function SettingsTab({
         gold: data.webhooks.gold || '',
         science: data.webhooks.science || '',
         general: data.webhooks.general || '',
+        deploys: data.webhooks.deploys || '',
+        logs: data.webhooks.logs || '',
       };
 
       onSaveDiscordWebhooks(nextWebhooks);
@@ -206,7 +217,7 @@ export function SettingsTab({
       setBotToken('');
       setSetupState('ok');
       setSetupMessage(
-        'จัดห้อง Discord ครบ 5 ห้อง + Webhook เรียบร้อยแล้ว! ล้าง Bot Token ออกจากหน้าจอเพื่อความปลอดภัยแล้ว'
+        'จัดห้อง Discord ครบ 7 ห้อง (2 หมวดหมู่) + Webhook เรียบร้อยแล้ว! ล้าง Bot Token ออกจากหน้าจอเพื่อความปลอดภัยแล้ว'
       );
     } catch {
       setSetupState('error');
@@ -217,7 +228,7 @@ export function SettingsTab({
   const handleSaveManualWebhooks = () => {
     const cleaned: DiscordWebhooks = { ...webhookDraft };
     for (const key of DISCORD_CHANNEL_ORDER) {
-      const val = cleaned[key].trim();
+      const val = (cleaned[key] || '').trim();
       if (val && !DISCORD_WEBHOOK_REGEX.test(val)) {
         setDiscordTestState('error');
         setDiscordTestMessage(
@@ -232,7 +243,53 @@ export function SettingsTab({
     setDiscordTestMessage('บันทึก Webhook URL ทั้งหมดลงเครื่องเรียบร้อยแล้ว');
   };
 
+  const handleTestSystemLog = async () => {
+    const targetUrl = (webhookDraft.logs || discordWebhooks.logs || '').trim();
+    if (!DISCORD_WEBHOOK_REGEX.test(targetUrl)) {
+      setDiscordTestState('error');
+      setDiscordTestMessage(
+        'ยังไม่มี Webhook URL ที่ถูกต้องสำหรับห้อง #🪵-system-logs กรุณากดจัดห้องอัตโนมัติหรือวาง URL ก่อนทดสอบ'
+      );
+      return;
+    }
+
+    setDiscordTestState('sending');
+    setDiscordTestMessage('กำลังส่งทดสอบ Error Log เข้าห้อง #🪵-system-logs...');
+
+    try {
+      const res = await fetch('/api/system-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webhookUrl: targetUrl,
+          appName: 'daily-radar',
+          level: 'warn',
+          message:
+            'ทดสอบส่ง Error Log จากปุ่ม "ทดสอบส่ง Error Log" — ระบบ /api/system-log พร้อมรับแจ้งเตือนข้ามเว็บแอปแล้ว',
+          url: window.location.href,
+          stack: 'ManualDiagnosticCheck: triggered from SettingsTab (no real error occurred)',
+        }),
+      });
+      const data = (await res.json()) as { status?: string; message?: string };
+      if (!res.ok || data.status !== 'ok') {
+        setDiscordTestState('error');
+        setDiscordTestMessage(data.message || `ส่งไม่สำเร็จ (HTTP ${res.status})`);
+        return;
+      }
+      setDiscordTestState('ok');
+      setDiscordTestMessage('ส่งทดสอบ Error Log เข้า #🪵-system-logs สำเร็จ!');
+    } catch {
+      setDiscordTestState('error');
+      setDiscordTestMessage('เกิดข้อผิดพลาดระหว่างเรียก /api/system-log');
+    }
+  };
+
   const handleTestDiscordAlert = async (channelKey: DiscordChannelKey = 'urgent') => {
+    if (channelKey === 'logs') {
+      await handleTestSystemLog();
+      return;
+    }
+
     const targetUrl = (webhookDraft[channelKey] || discordWebhooks[channelKey] || '').trim();
     if (!DISCORD_WEBHOOK_REGEX.test(targetUrl)) {
       setDiscordTestState('error');
@@ -270,19 +327,24 @@ export function SettingsTab({
     }
   };
 
-  const handleCopyUrgentWebhook = async () => {
-    const target = (webhookDraft.urgent || discordWebhooks.urgent || '').trim();
+  const handleCopyWebhookSecret = async (key: 'urgent' | 'deploys') => {
+    const secretName =
+      key === 'urgent' ? 'DISCORD_WEBHOOK_URGENT' : 'DISCORD_WEBHOOK_DEPLOYS';
+    const roomName = DISCORD_CHANNEL_META[key].roomName;
+    const target = (webhookDraft[key] || discordWebhooks[key] || '').trim();
     if (!target) {
       setDiscordTestState('error');
-      setDiscordTestMessage('ยังไม่มี Webhook ของห้องด่วน (#🚨-breaking-urgent) ให้คัดลอก');
+      setDiscordTestMessage(`ยังไม่มี Webhook ของห้อง ${roomName} ให้คัดลอก`);
       return;
     }
     try {
       await navigator.clipboard.writeText(target);
-      setCopiedUrgent(true);
+      setCopiedSecret(key);
       setDiscordTestState('ok');
-      setDiscordTestMessage('คัดลอก Webhook ด่วนแล้ว — นำไปวางใน GitHub Secrets ชื่อ DISCORD_WEBHOOK_URGENT ได้เลย');
-      window.setTimeout(() => setCopiedUrgent(false), 2500);
+      setDiscordTestMessage(
+        `คัดลอก Webhook แล้ว — นำไปวางใน GitHub Secrets ชื่อ ${secretName} ได้เลย`
+      );
+      window.setTimeout(() => setCopiedSecret(null), 2500);
     } catch {
       setDiscordTestState('error');
       setDiscordTestMessage('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอก URL จากช่องด้านล่างด้วยตนเอง');
@@ -291,7 +353,7 @@ export function SettingsTab({
 
   return (
     <div className="space-y-6">
-      {/* Discord Hub (TASK-002) */}
+      {/* Discord Hub (TASK-002 + TASK-003) */}
       <section
         aria-label="Discord Hub แจ้งเตือนเด้งขึ้นจอ iPad และมือถือ"
         className="bg-paper border-2 border-ink p-5 sm:p-6 space-y-5"
@@ -300,26 +362,27 @@ export function SettingsTab({
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-amber-rust flex items-center gap-1.5">
               <MessageSquare className="size-3.5" aria-hidden="true" />
-              <span>Discord Hub · Push Alerts</span>
+              <span>Discord Hub · Push Alerts & System Monitor</span>
             </p>
             <h2 className="editorial-serif text-2xl font-bold text-ink mt-0.5">
               Discord Hub (แจ้งเตือนเด้งขึ้นจอ iPad/มือถือ)
             </h2>
             <p className="text-sm text-ink-muted mt-1">
-              สร้างหมวดหมู่ <strong>📡 THE DAILY RADAR</strong> และ 5 ห้องข่าวพร้อม Webhook อัตโนมัติในคลิกเดียว รองรับการใช้งานจาก iPad/iPhone โดยไม่ต้องเขียนโค้ด
+              สร้าง 2 หมวดหมู่ <strong>📡 THE DAILY RADAR</strong> (5 ห้องข่าว) และ{' '}
+              <strong>🛠️ SYSTEM &amp; DEPLOYS</strong> (2 ห้องระบบ) พร้อม Webhook อัตโนมัติในคลิกเดียว
             </p>
           </div>
 
           <span
             className={`px-2.5 py-1 text-xs font-semibold border tabular-nums shrink-0 ${
-              connectedCount === 5
+              connectedCount === TOTAL_DISCORD_ROOMS
                 ? 'bg-forest-soft border-forest text-forest'
                 : connectedCount > 0
                   ? 'bg-amber-rust-soft border-amber-rust text-amber-rust-dark'
                   : 'bg-stone-soft border-divider text-ink-muted'
             }`}
           >
-            เชื่อมแล้ว {connectedCount}/5 ห้อง
+            เชื่อมแล้ว {connectedCount}/{TOTAL_DISCORD_ROOMS} ห้อง
           </span>
         </div>
 
@@ -382,7 +445,7 @@ export function SettingsTab({
               ) : (
                 <Wand2 className="size-4" aria-hidden="true" />
               )}
-              <span>จัดห้อง Discord อัตโนมัติ (5 ห้อง + Webhook)</span>
+              <span>จัดห้อง Discord อัตโนมัติ (7 ห้อง + Webhook)</span>
             </button>
 
             <button
@@ -397,15 +460,12 @@ export function SettingsTab({
 
             <button
               type="button"
-              onClick={() => void handleCopyUrgentWebhook()}
-              className="touch-target px-4 py-2.5 border border-divider bg-paper text-ink hover:bg-stone-warm text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => void handleTestSystemLog()}
+              disabled={discordTestState === 'sending'}
+              className="touch-target px-4 py-2.5 border border-ink bg-paper text-ink hover:bg-stone-warm text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
-              {copiedUrgent ? (
-                <Check className="size-4 text-forest" aria-hidden="true" />
-              ) : (
-                <Copy className="size-4 text-amber-rust" aria-hidden="true" />
-              )}
-              <span>{copiedUrgent ? 'คัดลอกแล้ว' : 'คัดลอก Webhook ด่วน'}</span>
+              <Bug className="size-4 text-crimson" aria-hidden="true" />
+              <span>ทดสอบส่ง Error Log</span>
             </button>
           </div>
 
@@ -448,11 +508,84 @@ export function SettingsTab({
           )}
         </form>
 
-        {/* Manual Webhook Override per Channel */}
-        <div className="space-y-3">
+        {/* Compact 24/7 GitHub Secrets Quick-Links Helper Box */}
+        <div className="bg-amber-rust-soft/45 border border-amber-rust/50 p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-rust-dark flex items-center gap-1.5">
+                <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>เปิดแจ้งเตือน 24 ชม. (GitHub Secrets)</span>
+              </p>
+              <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
+                คัดลอก Webhook ด้านล่างแล้วนำไปเพิ่มเป็น Repository Secret ใน GitHub Actions เพื่อเปิดแจ้งเตือนรีเซ็ตโควต้าและ Deploy อัตโนมัติตลอด 24 ชม.
+              </p>
+            </div>
+
+            <a
+              href={GITHUB_SECRETS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="touch-target px-3.5 py-2 bg-ink text-paper hover:bg-amber-rust text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <span>เปิดหน้า GitHub Secrets</span>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyWebhookSecret('urgent')}
+              className="touch-target px-3.5 py-2 border border-divider bg-paper text-ink hover:bg-stone-warm text-xs font-medium inline-flex items-center justify-between gap-2 cursor-pointer min-w-0"
+            >
+              <span className="truncate font-mono font-semibold text-ink">
+                DISCORD_WEBHOOK_URGENT
+              </span>
+              <span className="inline-flex items-center gap-1 shrink-0 text-amber-rust-dark">
+                {copiedSecret === 'urgent' ? (
+                  <>
+                    <Check className="size-4 text-forest" aria-hidden="true" />
+                    <span className="text-forest">คัดลอกแล้ว</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-4" aria-hidden="true" />
+                    <span>คัดลอก</span>
+                  </>
+                )}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyWebhookSecret('deploys')}
+              className="touch-target px-3.5 py-2 border border-divider bg-paper text-ink hover:bg-stone-warm text-xs font-medium inline-flex items-center justify-between gap-2 cursor-pointer min-w-0"
+            >
+              <span className="truncate font-mono font-semibold text-ink">
+                DISCORD_WEBHOOK_DEPLOYS
+              </span>
+              <span className="inline-flex items-center gap-1 shrink-0 text-amber-rust-dark">
+                {copiedSecret === 'deploys' ? (
+                  <>
+                    <Check className="size-4 text-forest" aria-hidden="true" />
+                    <span className="text-forest">คัดลอกแล้ว</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="size-4" aria-hidden="true" />
+                    <span>คัดลอก</span>
+                  </>
+                )}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Manual Webhook Override per Channel (Grouped: 5 Radar + 2 System) */}
+        <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="editorial-serif text-lg font-bold text-ink">
-              Webhook รายห้อง (ดู / แก้ไขด้วยตนเอง)
+              Webhook รายห้อง (7 ห้อง · 2 หมวดหมู่)
             </h3>
             <button
               type="button"
@@ -463,45 +596,82 @@ export function SettingsTab({
             </button>
           </div>
 
-          <div className="divide-y divide-divider border border-divider">
-            {DISCORD_CHANNEL_ORDER.map((key) => {
-              const meta = DISCORD_CHANNEL_META[key];
-              const isValid = DISCORD_WEBHOOK_REGEX.test(webhookDraft[key] || '');
+          <div className="space-y-4">
+            {DISCORD_GROUP_ORDER.map((groupKey) => {
+              const group = DISCORD_GROUP_META[groupKey];
+              const groupConnected = group.keys.filter((k) =>
+                DISCORD_WEBHOOK_REGEX.test(webhookDraft[k] || '')
+              ).length;
               return (
-                <div
-                  key={key}
-                  className="p-3.5 bg-paper flex flex-col lg:flex-row lg:items-center gap-2.5"
-                >
-                  <div className="lg:w-64 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`size-2 rounded-full ${isValid ? 'bg-forest' : 'bg-ink-subtle/50'}`}
-                        aria-hidden="true"
-                      />
-                      <span className="text-sm font-semibold text-ink">{meta.roomName}</span>
+                <div key={groupKey} className="border border-divider">
+                  <div className="px-3.5 py-2.5 bg-stone-warm border-b border-divider flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs sm:text-sm font-bold tracking-wide text-ink">
+                        {group.title}
+                      </h4>
+                      <p className="text-[11px] text-ink-muted">{group.subtitle}</p>
                     </div>
-                    <p className="text-xs text-ink-muted mt-0.5 pl-4">{meta.label}</p>
+                    <span className="text-[11px] font-semibold tabular-nums px-2 py-0.5 border border-divider bg-paper text-ink-muted">
+                      {groupConnected}/{group.keys.length} พร้อมใช้
+                    </span>
                   </div>
 
-                  <div className="flex-1 flex flex-col sm:flex-row gap-2 min-w-0">
-                    <input
-                      type="url"
-                      aria-label={`Webhook URL สำหรับ ${meta.roomName}`}
-                      value={webhookDraft[key]}
-                      onChange={(e) =>
-                        setWebhookDraft((prev) => ({ ...prev, [key]: e.target.value }))
-                      }
-                      placeholder="https://discord.com/api/webhooks/..."
-                      className="flex-1 min-w-0 min-h-[44px] px-3 py-2 bg-stone-soft border border-divider text-xs sm:text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-amber-rust"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleTestDiscordAlert(key)}
-                      disabled={!isValid || discordTestState === 'sending'}
-                      className="touch-target px-3 py-2 border border-divider bg-stone-soft hover:bg-stone-warm text-xs font-medium text-ink shrink-0 disabled:opacity-45 cursor-pointer"
-                    >
-                      ทดสอบ
-                    </button>
+                  <div className="divide-y divide-divider">
+                    {group.keys.map((key) => {
+                      const meta = DISCORD_CHANNEL_META[key];
+                      const isValid = DISCORD_WEBHOOK_REGEX.test(webhookDraft[key] || '');
+                      return (
+                        <div
+                          key={key}
+                          className="p-3.5 bg-paper flex flex-col lg:flex-row lg:items-center gap-2.5"
+                        >
+                          <div className="lg:w-64 shrink-0">
+                            <div className="flex items-center justify-between lg:justify-start gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`size-2 rounded-full shrink-0 ${isValid ? 'bg-forest' : 'bg-ink-subtle/50'}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="text-sm font-semibold text-ink truncate">
+                                  {meta.roomName}
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 border shrink-0 ${
+                                  isValid
+                                    ? 'bg-forest-soft border-forest/40 text-forest'
+                                    : 'bg-stone-soft border-divider text-ink-subtle'
+                                }`}
+                              >
+                                {isValid ? 'พร้อมใช้' : 'ยังไม่เชื่อม'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-ink-muted mt-0.5 pl-4">{meta.label}</p>
+                          </div>
+
+                          <div className="flex-1 flex flex-col sm:flex-row gap-2 min-w-0">
+                            <input
+                              type="url"
+                              aria-label={`Webhook URL สำหรับ ${meta.roomName}`}
+                              value={webhookDraft[key] || ''}
+                              onChange={(e) =>
+                                setWebhookDraft((prev) => ({ ...prev, [key]: e.target.value }))
+                              }
+                              placeholder="https://discord.com/api/webhooks/..."
+                              className="flex-1 min-w-0 min-h-[44px] px-3 py-2 bg-stone-soft border border-divider text-xs sm:text-sm text-ink placeholder:text-ink-subtle focus:outline-none focus:border-amber-rust"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleTestDiscordAlert(key)}
+                              disabled={!isValid || discordTestState === 'sending'}
+                              className="touch-target px-3 py-2 border border-divider bg-stone-soft hover:bg-stone-warm text-xs font-medium text-ink shrink-0 disabled:opacity-45 cursor-pointer"
+                            >
+                              ทดสอบ
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -531,7 +701,9 @@ export function SettingsTab({
           )}
 
           <p className="text-xs text-ink-subtle leading-relaxed">
-            <strong>แจ้งเตือน 24/7 ฟรีผ่าน GitHub Actions:</strong> กด &ldquo;คัดลอก Webhook ด่วน&rdquo; แล้วนำไปเพิ่มเป็น Repository Secret ชื่อ <code className="bg-stone-warm px-1 text-ink">DISCORD_WEBHOOK_URGENT</code> ใน GitHub เพื่อให้ workflow <code className="bg-stone-warm px-1 text-ink">radar-discord-poll.yml</code> ตรวจ AGY Resets ทุก 10 นาทีอัตโนมัติ
+            <strong>Cross-App Error Monitor:</strong> เว็บแอปอื่นๆ สามารถส่ง Error เข้ามาที่{' '}
+            <code className="bg-stone-warm px-1 text-ink">POST /api/system-log</code> (รองรับ CORS) เพื่อแจ้งเตือนเข้าห้อง{' '}
+            <code className="bg-stone-warm px-1 text-ink">#🪵-system-logs</code> ได้ทันที
           </p>
         </div>
       </section>

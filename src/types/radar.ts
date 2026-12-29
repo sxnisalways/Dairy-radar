@@ -148,12 +148,22 @@ export const ALERT_CATEGORIES: AlertCategory[] = ['antigravity', 'gold', 'scienc
 export const CENTRAL_SHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
 export const CENTRAL_SHEET_URL = `https://docs.google.com/spreadsheets/d/${CENTRAL_SHEET_ID}/edit`;
 
-export type DiscordChannelKey = 'urgent' | 'antigravity' | 'gold' | 'science' | 'general';
+export type DiscordChannelGroup = 'radar' | 'system';
+
+export type DiscordChannelKey =
+  | 'urgent'
+  | 'antigravity'
+  | 'gold'
+  | 'science'
+  | 'general'
+  | 'deploys'
+  | 'logs';
 
 export type DiscordWebhooks = Record<DiscordChannelKey, string>;
 
 export interface DiscordChannelStatus {
   key: DiscordChannelKey;
+  group?: DiscordChannelGroup;
   id: string;
   name: string;
   created?: boolean;
@@ -168,9 +178,11 @@ export const EMPTY_DISCORD_WEBHOOKS: DiscordWebhooks = {
   gold: '',
   science: '',
   general: '',
+  deploys: '',
+  logs: '',
 };
 
-export const DISCORD_CHANNEL_ORDER: DiscordChannelKey[] = [
+export const DISCORD_RADAR_CHANNEL_KEYS: DiscordChannelKey[] = [
   'urgent',
   'antigravity',
   'gold',
@@ -178,33 +190,76 @@ export const DISCORD_CHANNEL_ORDER: DiscordChannelKey[] = [
   'general',
 ];
 
+export const DISCORD_SYSTEM_CHANNEL_KEYS: DiscordChannelKey[] = [
+  'deploys',
+  'logs',
+];
+
+export const DISCORD_CHANNEL_ORDER: DiscordChannelKey[] = [
+  ...DISCORD_RADAR_CHANNEL_KEYS,
+  ...DISCORD_SYSTEM_CHANNEL_KEYS,
+];
+
+export const DISCORD_GROUP_META: Record<
+  DiscordChannelGroup,
+  { title: string; subtitle: string; keys: DiscordChannelKey[] }
+> = {
+  radar: {
+    title: '📡 THE DAILY RADAR',
+    subtitle: '5 ห้องข่าวสารและการแจ้งเตือนส่วนตัว',
+    keys: DISCORD_RADAR_CHANNEL_KEYS,
+  },
+  system: {
+    title: '🛠️ SYSTEM & DEPLOYS',
+    subtitle: '2 ห้องสำหรับแจ้งเตือน Deploy และ Error Log รวมทุกเว็บแอป',
+    keys: DISCORD_SYSTEM_CHANNEL_KEYS,
+  },
+};
+
 export const DISCORD_CHANNEL_META: Record<
   DiscordChannelKey,
-  { roomName: string; label: string; description: string }
+  { group: DiscordChannelGroup; roomName: string; label: string; description: string }
 > = {
   urgent: {
+    group: 'radar',
     roomName: '#🚨-breaking-urgent',
     label: 'ข่าวด่วน & รีเซ็ตโควต้า',
     description: 'แจ้งเตือนด่วนพิเศษ: รีเซ็ตโควต้า Antigravity & ข่าวแดงสำคัญ',
   },
   antigravity: {
+    group: 'radar',
     roomName: '#🤖-antigravity-ai',
     label: 'Antigravity & AI',
     description: 'อัปเดตโมเดล ฟีเจอร์ใหม่ และประกาศจากทีม Google Antigravity & AI',
   },
   gold: {
+    group: 'radar',
     roomName: '#🪙-gold-red-news',
     label: 'ทองคำ & ข่าวแดง',
     description: 'ข่าวแดงเศรษฐกิจสหรัฐฯ (FOMC, CPI, NFP) และทิศทางทองคำ XAUUSD',
   },
   science: {
+    group: 'radar',
     roomName: '#🧪-science-ideas',
     label: 'ไอเดียคลิปวิทย์',
     description: 'ข่าววิทยาศาสตร์แปลกใหม่ ปรากฏการณ์ดาราศาสตร์ และไอเดียคลิป Ineedafatcat',
   },
   general: {
+    group: 'radar',
     roomName: '#📰-general-radar',
     label: 'ข่าวทั่วไป',
     description: 'ข่าวสารทั่วไปและการแจ้งเตือนอื่นๆ จาก The Daily Radar',
+  },
+  deploys: {
+    group: 'system',
+    roomName: '#🚀-vercel-deploys',
+    label: 'GitHub & Vercel Deploys',
+    description: 'แจ้งเตือน GitHub Push & Vercel Production Deploy อัตโนมัติ',
+  },
+  logs: {
+    group: 'system',
+    roomName: '#🪵-system-logs',
+    label: 'System Logs & Errors',
+    description: 'แจ้งเตือน Error, API ล่ม และสถานะระบบของเว็บแอปทุกตัว',
   },
 };

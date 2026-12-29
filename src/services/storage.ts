@@ -190,6 +190,8 @@ export function loadDiscordWebhooks(): DiscordWebhooks {
       gold: typeof parsed?.gold === 'string' ? parsed.gold : '',
       science: typeof parsed?.science === 'string' ? parsed.science : '',
       general: typeof parsed?.general === 'string' ? parsed.general : '',
+      deploys: typeof parsed?.deploys === 'string' ? parsed.deploys : '',
+      logs: typeof parsed?.logs === 'string' ? parsed.logs : '',
     };
   } catch {
     return { ...EMPTY_DISCORD_WEBHOOKS };
