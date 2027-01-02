@@ -14,7 +14,7 @@ import path from 'node:path';
 const AGY_RESETS_URL = 'https://agyresets.com/api/v1/resets?limit=5';
 const LIVE_APP_URL = 'https://daily-radar-sepia.vercel.app';
 const WEBHOOK_URL_REGEX = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const WINDOW_MS = 12 * 60 * 60 * 1000; // 12 hours
 const STATE_FILE = process.env.STATE_FILE || '.cache/last-agy-reset-id.txt';
 
 function formatBangkokDisplay(iso) {
@@ -91,7 +91,7 @@ async function main() {
   const hasState = seenIds.size > 0;
   const nowMs = Date.now();
 
-  // Select events that are either within the last 15 min OR unseen relative to cached state
+  // Select events that are either within the last 12 hours OR unseen relative to cached state
   const toNotify = events
     .filter((ev) => {
       const id = String(ev?.id || '').trim();

@@ -1234,9 +1234,9 @@ export function SettingsTab({
           <ol className="list-decimal list-inside space-y-1 leading-relaxed">
             <li>เปิดสเปรดชีต The Daily Radar แล้วไปที่ Extensions → Apps Script</li>
             <li>วางโค้ดจากไฟล์ <code className="bg-stone-warm px-1">apps-script/Code.gs</code> ใน repo นี้</li>
-            <li>(ตัวเลือก) เพิ่ม Script Properties: <code className="bg-stone-warm px-1">TELEGRAM_BOT_TOKEN</code> และ <code className="bg-stone-warm px-1">TELEGRAM_CHAT_ID</code></li>
+            <li>(แนะนำ) เพิ่ม <code className="bg-stone-warm px-1">DISCORD_WEBHOOK_URGENT</code> ใน Project Settings → Script Properties (รองรับ <code className="bg-stone-warm px-1">TELEGRAM_BOT_TOKEN</code> และ <code className="bg-stone-warm px-1">TELEGRAM_CHAT_ID</code> แบบตัวเลือก)</li>
             <li>Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone)</li>
-            <li>ตั้ง Time-driven Trigger ให้ฟังก์ชัน <code className="bg-stone-warm px-1">pollAgyResetsToSheet</code> ทำงานทุก 5 หรือ 10 นาที</li>
+            <li>ตั้ง Time-driven Trigger ให้ฟังก์ชัน <code className="bg-stone-warm px-1">pollAgyResetsToSheet</code> ทำงานทุก 5 หรือ 10 นาที เพื่อส่งต่อทั้ง AGY Resets และแถวใหม่ใน <code className="bg-stone-warm px-1">Alerts_Feed</code> ไปยัง Discord อัตโนมัติ</li>
           </ol>
         </div>
       </section>

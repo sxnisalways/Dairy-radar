@@ -9,14 +9,25 @@
  * - Projects_Index:  Project_ID, Name, Category, Status, Summary, Latest_Task, Commit_SHA, Live_URL, Repo_URL, Relay_URL, Updated_At
  *
  * Optional Script Properties (Project Settings -> Script Properties):
- * - SPREADSHEET_ID     (defaults to 1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY)
- * - TELEGRAM_BOT_TOKEN (optional, enables Telegram alerts on new AGY resets)
- * - TELEGRAM_CHAT_ID   (optional, target Telegram chat or channel ID)
+ * - SPREADSHEET_ID              (defaults to 1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY)
+ * - DISCORD_WEBHOOK_URGENT      (primary fallback for urgent/antigravity & unmatched alerts)
+ * - DISCORD_WEBHOOK_ANTIGRAVITY (optional per-category webhook)
+ * - DISCORD_WEBHOOK_GOLD        (optional per-category webhook)
+ * - DISCORD_WEBHOOK_SCIENCE     (optional per-category webhook)
+ * - DISCORD_WEBHOOK_GENERAL     (optional per-category webhook)
+ * - DISCORD_SENT_ALERT_IDS      (auto-managed JSON array of last 200 dispatched Alert_IDs)
+ * - TELEGRAM_BOT_TOKEN          (optional, enables Telegram alerts on new AGY resets)
+ * - TELEGRAM_CHAT_ID            (optional, target Telegram chat or channel ID)
  */
 
 var DEFAULT_SPREADSHEET_ID = '1oRmZUihmCq7r2CjSvextJ4h8ZDEB1MbEJTtps0QnmFY';
 var AGY_RESETS_URL = 'https://agyresets.com/api/v1/resets?limit=5';
+var LIVE_APP_URL = 'https://daily-radar-sepia.vercel.app';
 var BANGKOK_TZ = 'Asia/Bangkok';
+var DISCORD_WEBHOOK_REGEX = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
+var DISCORD_SENT_IDS_PROP = 'DISCORD_SENT_ALERT_IDS';
+var DISCORD_SENT_IDS_MAX = 200;
+var DISCORD_FIRST_RUN_MAX = 3;
 
 var SCHEMAS = {
   Alerts_Feed: [
@@ -419,7 +430,256 @@ function pollAgyResetsToSheet() {
     dispatchTelegramAlerts_(added);
   }
 
-  return { status: 'ok', added_count: added.length };
+  var discordResult = syncAlertsFeedToDiscord();
+
+  return {
+    status: 'ok',
+    added_count: added.length,
+    discord: discordResult,
+  };
+}
+
+function getDiscordWebhookForItem_(props, item) {
+  var urgency = String(item.Urgency || '').trim().toLowerCase();
+  var category = String(item.Category || '').trim().toLowerCase();
+  var urgentUrl = String(props.getProperty('DISCORD_WEBHOOK_URGENT') || '').trim();
+
+  var selectedUrl = '';
+  if (urgency === 'urgent') {
+    selectedUrl = urgentUrl;
+  } else {
+    var categoryPropMap = {
+      antigravity: 'DISCORD_WEBHOOK_ANTIGRAVITY',
+      gold: 'DISCORD_WEBHOOK_GOLD',
+      science: 'DISCORD_WEBHOOK_SCIENCE',
+      general: 'DISCORD_WEBHOOK_GENERAL',
+    };
+    var propName = categoryPropMap[category] || '';
+    if (propName) {
+      selectedUrl = String(props.getProperty(propName) || '').trim();
+    }
+    if (!selectedUrl) {
+      selectedUrl = urgentUrl;
+    }
+  }
+
+  if (!selectedUrl || !DISCORD_WEBHOOK_REGEX.test(selectedUrl)) {
+    return '';
+  }
+  return selectedUrl;
+}
+
+function readSentDiscordIds_(props) {
+  var raw = props.getProperty(DISCORD_SENT_IDS_PROP);
+  if (!raw || String(raw).trim() === '') {
+    return { isFirstRun: true, ids: [] };
+  }
+  try {
+    var parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return { isFirstRun: true, ids: [] };
+    }
+    var cleaned = [];
+    for (var i = 0; i < parsed.length; i++) {
+      var id = String(parsed[i] || '').trim();
+      if (id) cleaned.push(id);
+    }
+    return { isFirstRun: cleaned.length === 0, ids: cleaned };
+  } catch (err) {
+    Logger.log('Failed to parse ' + DISCORD_SENT_IDS_PROP + ', resetting state.');
+    return { isFirstRun: true, ids: [] };
+  }
+}
+
+function writeSentDiscordIds_(props, ids) {
+  var uniqueMap = {};
+  var deduped = [];
+  for (var i = 0; i < ids.length; i++) {
+    var id = String(ids[i] || '').trim();
+    if (!id || uniqueMap[id]) continue;
+    uniqueMap[id] = true;
+    deduped.push(id);
+  }
+  if (deduped.length > DISCORD_SENT_IDS_MAX) {
+    deduped = deduped.slice(deduped.length - DISCORD_SENT_IDS_MAX);
+  }
+  props.setProperty(DISCORD_SENT_IDS_PROP, JSON.stringify(deduped));
+  return deduped;
+}
+
+function dispatchDiscordAlerts_(items) {
+  var props = PropertiesService.getScriptProperties();
+  var sentIds = [];
+  var skippedCount = 0;
+  var failedCount = 0;
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return { sent_count: 0, skipped_count: 0, failed_count: 0, sent_ids: sentIds };
+  }
+
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i] || {};
+    var alertId = String(item.Alert_ID || '').trim();
+    var webhookUrl = getDiscordWebhookForItem_(props, item);
+    if (!webhookUrl) {
+      skippedCount += 1;
+      Logger.log(
+        'Discord dispatch skipped for ' + (alertId || 'unknown') + ': missing or invalid webhook URL.'
+      );
+      continue;
+    }
+
+    var isUrgent = String(item.Urgency || '').trim().toLowerCase() === 'urgent';
+    var color = isUrgent ? 0xb91c1c : 0x1d4ed8;
+    var title = String(item.Title || 'แจ้งเตือนใหม่จาก The Daily Radar').trim().slice(0, 250);
+    var rawSummary = String(item.Summary || '').trim();
+    var summary = rawSummary.length > 1500 ? rawSummary.slice(0, 1500) : rawSummary;
+    var timestampIct = String(item.Timestamp_ICT || formatBangkokStamp_(new Date())).trim();
+    var sourceName = String(item.Source_Name || 'The Daily Radar').trim();
+    var sourceUrl = String(item.Source_URL || LIVE_APP_URL).trim();
+    var hasHttpSource = /^https?:\/\//i.test(sourceUrl);
+    var embedUrl = hasHttpSource ? sourceUrl : LIVE_APP_URL;
+
+    var description = summary
+      ? summary + '\n\nเปิดเว็บแอป: [The Daily Radar](' + LIVE_APP_URL + ')'
+      : 'เปิดเว็บแอป: [The Daily Radar](' + LIVE_APP_URL + ')';
+
+    var payload = {
+      username: 'The Daily Radar',
+      embeds: [
+        {
+          title: title,
+          description: description,
+          url: embedUrl,
+          color: color,
+          fields: [
+            {
+              name: 'เวลา (ICT)',
+              value: timestampIct,
+              inline: true,
+            },
+            {
+              name: 'แหล่งข่าว',
+              value: hasHttpSource ? '[' + sourceName + '](' + sourceUrl + ')' : sourceName,
+              inline: true,
+            },
+          ],
+          footer: {
+            text: 'The Daily Radar • Alerts_Feed',
+          },
+        },
+      ],
+    };
+
+    try {
+      var res = UrlFetchApp.fetch(webhookUrl, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify(payload),
+      });
+      var code = res && typeof res.getResponseCode === 'function' ? res.getResponseCode() : 0;
+      if (code >= 200 && code < 300) {
+        if (alertId) sentIds.push(alertId);
+      } else {
+        failedCount += 1;
+        Logger.log('Discord dispatch failed for ' + (alertId || 'unknown') + ': HTTP ' + code);
+      }
+    } catch (err) {
+      failedCount += 1;
+      Logger.log('Discord dispatch error for ' + (alertId || 'unknown') + '.');
+    }
+  }
+
+  return {
+    sent_count: sentIds.length,
+    skipped_count: skippedCount,
+    failed_count: failedCount,
+    sent_ids: sentIds,
+  };
+}
+
+/**
+ * Forwards new unread Alerts_Feed rows (written by pollAgyResetsToSheet or
+ * Gemini Scheduled Actions) to Discord Webhooks with Script Property dedup.
+ */
+function syncAlertsFeedToDiscord() {
+  var ss = getSpreadsheet_();
+  var props = PropertiesService.getScriptProperties();
+  var rows = readTabAsObjects_(ss, 'Alerts_Feed');
+  if (rows.length === 0) {
+    return { status: 'ok', dispatched_count: 0, skipped_count: 0, failed_count: 0 };
+  }
+
+  var state = readSentDiscordIds_(props);
+  var seenMap = {};
+  for (var i = 0; i < state.ids.length; i++) {
+    seenMap[state.ids[i]] = true;
+  }
+
+  var updatedIds = state.ids.slice();
+  var toDispatch = [];
+
+  if (state.isFirstRun) {
+    var unreadRows = [];
+    for (var r = 0; r < rows.length; r++) {
+      var row = rows[r];
+      var id = String(row.Alert_ID || '').trim();
+      if (!id) continue;
+      var status = String(row.Status || '').trim().toLowerCase();
+      if (status === 'read') {
+        seenMap[id] = true;
+        updatedIds.push(id);
+      } else if (status === 'unread') {
+        unreadRows.push(row);
+      } else {
+        seenMap[id] = true;
+        updatedIds.push(id);
+      }
+    }
+
+    // Cap first-run dispatch to at most the 3 newest unread rows
+    var startIdx = unreadRows.length > DISCORD_FIRST_RUN_MAX
+      ? unreadRows.length - DISCORD_FIRST_RUN_MAX
+      : 0;
+    for (var u = 0; u < unreadRows.length; u++) {
+      var uRow = unreadRows[u];
+      var uId = String(uRow.Alert_ID || '').trim();
+      if (u >= startIdx) {
+        toDispatch.push(uRow);
+      } else {
+        // Record older unread rows as already seen to prevent spam on the second run
+        seenMap[uId] = true;
+        updatedIds.push(uId);
+      }
+    }
+  } else {
+    for (var k = 0; k < rows.length; k++) {
+      var nextRow = rows[k];
+      var nextId = String(nextRow.Alert_ID || '').trim();
+      if (!nextId || seenMap[nextId]) continue;
+      var nextStatus = String(nextRow.Status || '').trim().toLowerCase();
+      if (nextStatus === 'unread') {
+        toDispatch.push(nextRow);
+      }
+    }
+  }
+
+  var dispatchRes = dispatchDiscordAlerts_(toDispatch);
+  for (var s = 0; s < dispatchRes.sent_ids.length; s++) {
+    updatedIds.push(dispatchRes.sent_ids[s]);
+  }
+
+  if (state.isFirstRun || dispatchRes.sent_ids.length > 0) {
+    writeSentDiscordIds_(props, updatedIds);
+  }
+
+  return {
+    status: 'ok',
+    dispatched_count: dispatchRes.sent_count,
+    skipped_count: dispatchRes.skipped_count,
+    failed_count: dispatchRes.failed_count,
+  };
 }
 
 function dispatchTelegramAlerts_(items) {
